@@ -3,11 +3,11 @@ import { createFileRoute } from "@tanstack/react-router";
 import { Lock, LogOut, Package, Edit3 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { listOrders, updateOrderStatus } from "@/lib/orders.functions";
-import { listInventory, updateInventoryStock } from "@/lib/inventory.server";
+import { listInventory, updateInventoryStock } from "@/lib/inventory.functions";
 import { paymentOptions } from "@/lib/payments";
 import { formatPrice } from "@/lib/pricing";
 import { ORDER_STATUSES, STATUS_LABELS, type OrderStatus } from "@/lib/order-status";
-import type { InventoryItem } from "@/lib/inventory.server";
+import type { InventoryItem } from "@/lib/inventory.functions";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/admin")({

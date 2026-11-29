@@ -32,6 +32,13 @@ const columns: { title: string; links: { label: string; slug: string }[] }[] = [
   },
 ];
 
+const legalLinks: { label: string; to: "/terms" | "/privacy" | "/returns" | "/contact" }[] = [
+  { label: "Όροι Χρήσης", to: "/terms" },
+  { label: "Πολιτική Απορρήτου", to: "/privacy" },
+  { label: "Επιστροφές", to: "/returns" },
+  { label: "Επικοινωνία", to: "/contact" },
+];
+
 export function SiteFooter() {
   return (
     <footer className="mt-16 border-t bg-surface">
@@ -85,6 +92,15 @@ export function SiteFooter() {
           <p className="text-xs text-muted-foreground">
             © {new Date().getFullYear()} SERVERA. Με επιφύλαξη παντός δικαιώματος.
           </p>
+        </div>
+      </div>
+      <div className="border-t">
+        <div className="mx-auto flex max-w-7xl flex-wrap gap-x-6 gap-y-2 px-4 py-4 text-xs text-muted-foreground">
+          {legalLinks.map((l) => (
+            <Link key={l.to} to={l.to} className="hover:text-foreground">
+              {l.label}
+            </Link>
+          ))}
         </div>
       </div>
     </footer>

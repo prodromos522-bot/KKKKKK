@@ -317,7 +317,6 @@ function AuthForms({ onSignedIn }: { onSignedIn: () => void }) {
     </form>
   );
 }
-}
 
 function AddressesSection({
   session,
@@ -338,9 +337,9 @@ function AddressesSection({
   });
   const [saving, setSaving] = useState(false);
 
-  if (!session) return <p className=\"text-center py-12\">Συνδεθείτε για να δείτε τις διευθύνσεις σας.</p>;
+  if (!session) return <p className="text-center py-12">Συνδεθείτε για να δείτε τις διευθύνσεις σας.</p>;
   if (loading)
-    return <div className=\"text-center py-12\">Φόρτωση διευθύνσεων…</div>;
+    return <div className="text-center py-12">Φόρτωση διευθύνσεων…</div>;
 
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
@@ -380,53 +379,53 @@ function AddressesSection({
 
   return (
     <div className="space-y-6">
-      <div className=\"flex items-center justify-between\">
-        <h2 className=\"text-xl font-bold\">Οι διευθύνσεις μου</h2>
+      <div className="flex items-center justify-between">
+        <h2 className="text-xl font-bold">Οι διευθύνσεις μου</h2>
         <Button
-          variant=\"outline\"
-          size=\"sm\"
+          variant="outline"
+          size="sm"
           onClick={() => setShowForm(true)}
           disabled={saving}
         >
-          {saving ? \"…\" : \"Νέα διεύθυνση\"}
+          {saving ? "…" : "Νέα διεύθυνση"}
         </Button>
       </div>
 
       {addresses.length === 0 && (
-        <p className=\"py-8 text-center text-muted-foreground\">
+        <p className="py-8 text-center text-muted-foreground">
           Δεν έχετε αποθηκευμένες διευθύνσεις. Προσθέστε την πρώτη.
         </p>
       )}
 
-      <ul className=\"space-y-3\">
+      <ul className="space-y-3">
         {addresses.map((a) => (
-          <li key={a.id} className=\"border rounded-sm p-4\">
-            <div className=\"flex items-start justify-between gap-3\">
-              <div className=\"flex-1\">
-                <div className=\"flex items-baseline gap-2\">
-                  <span className=\"font-semibold\">{a.label || "Διεύθυνση"}</span>
+          <li key={a.id} className="border rounded-sm p-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex-1">
+                <div className="flex items-baseline gap-2">
+                  <span className="font-semibold">{a.label || "Διεύθυνση"}</span>
                   {a.is_default && (
-                    <span className=\"text-xs bg-primary/10 text-primary px-2 py-0.5 rounded\">
+                    <span className="text-xs bg-primary/10 text-primary px-2 py-0.5 rounded">
                       Προεπιλογή
                     </span>
                   )}
                 </div>
-                <p className=\"text-sm text-muted-foreground\">
+                <p className="text-sm text-muted-foreground">
                   {a.street}, {a.city} {a.zip}
                 </p>
               </div>
-              <div className=\"flex gap-1\">
+              <div className="flex gap-1">
                 <button
-                  type=\"button\"
+                  type="button"
                   onClick={() => handleSetDefault(a.id)}
-                  className=\"text-xs text-primary underline\"
+                  className="text-xs text-primary underline"
                 >
                   ΟρίσDefault
                 </button>
                 <button
-                  type=\"button\"
+                  type="button"
                   onClick={() => handleDelete(a.id)}
-                  className=\"text-xs text-destructive underline\"
+                  className="text-xs text-destructive underline"
                 >
                   Διαγραφή
                 </button>
@@ -437,52 +436,52 @@ function AddressesSection({
       </ul>
 
       {showForm && (
-        <form onSubmit={handleSave} className=\"space-y-4 border rounded-sm p-4 bg-background\">
-          <h3 className=\"text-sm font-semibold\">Νέα διεύθυνση</h3>
-          <div className=\"grid gap-3 sm:grid-cols-2\">
+        <form onSubmit={handleSave} className="space-y-4 border rounded-sm p-4 bg-background">
+          <h3 className="text-sm font-semibold">Νέα διεύθυνση</h3>
+          <div className="grid gap-3 sm:grid-cols-2">
             <input
               value={formData.label}
               onChange={(e) => setFormData({ ...formData, label: e.target.value })}
-              placeholder=\"Ετικέτα (π.χ. Σπίτι, Εργασία)\"
-              className=\"h-10 w-full rounded-sm border border-input px-2 text-sm\"
+              placeholder="Ετικέτα (π.χ. Σπίτι, Εργασία)"
+              className="h-10 w-full rounded-sm border border-input px-2 text-sm"
             />
             <input
               value={formData.street}
               onChange={(e) => setFormData({ ...formData, street: e.target.value })}
-              placeholder=\"Οδός και αριθμός\"
-              className=\"h-10 w-full rounded-sm border border-input px-2 text-sm\"
+              placeholder="Οδός και αριθμός"
+              className="h-10 w-full rounded-sm border border-input px-2 text-sm"
             />
           </div>
-          <div className=\"grid gap-3 sm:grid-cols-2\">
+          <div className="grid gap-3 sm:grid-cols-2">
             <input
               value={formData.city}
               onChange={(e) => setFormData({ ...formData, city: e.target.value })}
-              placeholder=\"Πόλη\"
-              className=\"h-10 w-full rounded-sm border border-input px-2 text-sm\"
+              placeholder="Πόλη"
+              className="h-10 w-full rounded-sm border border-input px-2 text-sm"
             />
             <input
               value={formData.zip}
               onChange={(e) => setFormData({ ...formData, zip: e.target.value })}
-              placeholder=\"Τ.Κ.\"
-              className=\"h-10 w-full rounded-sm border border-input px-2 text-sm\"
+              placeholder="Τ.Κ."
+              className="h-10 w-full rounded-sm border border-input px-2 text-sm"
             />
           </div>
-          <label className=\"flex items-center gap-2 text-sm\">
+          <label className="flex items-center gap-2 text-sm">
             <input
-              type=\"checkbox\"
+              type="checkbox"
               checked={formData.isDefault}
               onChange={(e) => setFormData({ ...formData, isDefault: e.target.checked })}
-              className=\"size-4 accent-foreground\"
+              className="size-4 accent-foreground"
             />
             ΟρίσDefault ως προεπιλογή
           </label>
-          <Button type=\"submit\" disabled={saving} className=\"w-full\">
-            {saving ? \"Αποθήκευση…\" : "Αποθήκευση διεύθυνσης"}
+          <Button type="submit" disabled={saving} className="w-full">
+            {saving ? "Αποθήκευση…" : "Αποθήκευση διεύθυνσης"}
           </Button>
           <button
-            type=\"button\"
+            type="button"
             onClick={() => setShowForm(false)}
-            className=\"text-xs text-muted-foreground underline w-full text-left\"
+            className="text-xs text-muted-foreground underline w-full text-left"
           >
             Ακύρωση
           </button>

@@ -4,7 +4,8 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sh
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { useCart } from "@/lib/cart";
-import { FREE_SHIPPING_THRESHOLD, formatPrice } from "@/lib/pricing";
+import { formatPrice } from "@/lib/pricing";
+import { FREE_SHIPPING_THRESHOLD } from "@/lib/shipping";
 
 export function QtyControl({ id, qty }: { id: string; qty: number }) {
   const { setQty } = useCart();

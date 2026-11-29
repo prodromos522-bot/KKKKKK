@@ -1,4 +1,4 @@
-import { shippingCost, type ShippingMethod } from "./shipping";
+import { shippingCost, FREE_SHIPPING_THRESHOLD, type ShippingMethod } from "./shipping";
 
 export type PaymentMethod =
   "card" | "paypal" | "applepay" | "googlepay" | "klarna" | "iris" | "bank";

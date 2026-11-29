@@ -294,8 +294,8 @@ function CheckoutPage() {
             </li>
           ))}
         </ul>
-        <h3 className=\"mt-6 mb-2 text-sm font-semibold\">Αποστολή</h3>
-        <div className=\"space-y-2\">
+        <h3 className="mt-6 mb-2 text-sm font-semibold">Αποστολή</h3>
+        <div className="space-y-2">
           {SHIPPING_OPTIONS.map((opt) => {
             const isFree = totals.subtotal > 65;
             const effectiveCost = isFree ? 0 : opt.cost;
@@ -303,30 +303,30 @@ function CheckoutPage() {
             return (
               <button
                 key={opt.id}
-                type=\"button\"
+                type="button"
                 onClick={() => setShippingMethod(opt.id)}
                 className={cn(
-                  \"w-full flex items-center justify-between gap-2 rounded-sm border p-3 text-sm transition\",
+                  "w-full flex items-center justify-between gap-2 rounded-sm border p-3 text-sm transition",
                   isSelected
-                    ? \"border-primary bg-primary/50\"
-                    : \"border-input hover:border-primary/30\",
+                    ? "border-primary bg-primary/50"
+                    : "border-input hover:border-primary/30",
                 )}
               >
-                <div className=\"flex-1\">
-                  <div className=\"flex justify-between\">
-                    <span className=\"font-medium\">{opt.label}</span>
+                <div className="flex-1">
+                  <div className="flex justify-between">
+                    <span className="font-medium">{opt.label}</span>
                     <span>
-                      {isFree ? \"Δωρεάν\" : formatPrice(effectiveCost)}
+                      {isFree ? "Δωρεάν" : formatPrice(effectiveCost)}
                     </span>
                   </div>
-                  <span className=\"text-xs text-muted-foreground\">{opt.note}</span>
+                  <span className="text-xs text-muted-foreground">{opt.note}</span>
                 </div>
-                {isSelected && <span className=\"text-primary\">✓</span>}
+                {isSelected && <span className="text-primary">✓</span>}
               </button>
             );
           })}
           {totals.subtotal > 0 && totals.subtotal <= 65 && (
-            <p className=\"text-xs text-muted-foreground text-center\">
+            <p className="text-xs text-muted-foreground text-center">
               Δωρεάν αποστολή για παραγγελίες άνω των 65 €
             </p>
           )}

@@ -1,6 +1,6 @@
 /**
  * Shipping service — μέθοδοι αποστολής και υπολογισμός κόστους.
- * Κανένα κόstu δεν αποδέχεται από το browser: υπολογίζεται εδώ (server-side logic)
+ * Κανένα κόστος δεν γίνεται αποδεκτό από το browser: υπολογίζεται εδώ (server-side logic)
  * και χρησιμοποιείται από το pricing.ts / checkout.
  */
 export type ShippingMethod = "standard" | "express";
@@ -17,7 +17,7 @@ export const FREE_SHIPPING_THRESHOLD = 65;
 export const SHIPPING_OPTIONS: ShippingOption[] = [
   {
     id: "standard",
-    label: "Σταンダρдна Αποστολή",
+    label: "Τυπική Αποστολή",
     note: "3-5 εργάσιμες ημέρες",
     cost: 3.9,
   },
