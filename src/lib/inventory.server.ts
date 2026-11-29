@@ -1,0 +1,94 @@
+import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
+import { getSupabaseAdmin } from "./supabase.server";
+import { getProduct, type Product } from "./products";
+import { ShopError, ERROR_CODES, requireAdminPassword } from "./errors";
+
+interface InventoryRow {
+  product_id: string;
+  sku: string | null;
+  stock: number;
+  reserved: number;
+  low_stock_threshold: number;
+}
+
+export interface InventoryItem extends Product {
+  stock: number;
+  reserved: number;
+  available: number;
+  sku: string | null;
+  low_stock_threshold: number;
+}
+
+/** Λήψη όλου του καταλόγου με τρέχον απόθεμα από Supabase. */
+export const listInventory = createServerFn({ method: "POST" })
+  .inputValidator((d) => z.object({ password: z.string().min(1).max(200) }).parse(d))
+  .handler(async ({ data }) => {
+    requireAdminPassword(data.password);
+
+    const supabase = getSupabaseAdmin();
+    const { data: rows, error } = await supabase
+      .from("inventory")
+      .select("*")
+      .order("product_id", { ascending: true });
+
+    if (error) {
+      throw new ShopError({ domain: "inventory", code: ERROR_CODES.UNKNOWN, message: "Δεν ήταν δυνατή η φόρτωση του αποθέματος.", status: 500, cause: error });
+    }
+
+    // Ενωσή με τον κατάλογο για να έχουμε όλα τα πεδία του προϊόντος
+    const inventory: InventoryItem[] = (rows ?? []).map((row: InventoryRow) => {
+      const product = getProduct(row.product_id);
+      return {
+        ...(product ?? { id: row.product_id, brand: "", name: "", desc: "", size: "", price: 0, rating: 0, reviews: 0, image: "", categories: [] }),
+        stock: row.stock,
+        reserved: row.reserved,
+        available: Math.max(0, row.stock - row.reserved),
+        sku: row.sku,
+        low_stock_threshold: row.low_stock_threshold,
+      };
+    });
+
+    return inventory;
+  });
+
+/** Ενημέρωση αποθέματος για ένα προϊόν. */
+export const updateInventoryStock = createServerFn({ method: "POST" })
+  .inputValidator((d) =>
+    z
+      .object({
+        password: z.string().min(1).max(200),
+        productId: z.string().min(1).max(100),
+        stock: z.number().int().min(0),
+        reserved: z.number().int().min(0).optional(),
+        lowStockThreshold: z.number().int().min(0).optional(),
+        sku: z.string().max(100).optional().nullable(),
+      })
+      .parse(d)
+  )
+  .handler(async ({ data }) => {
+    requireAdminPassword(data.password);
+
+    const product = getProduct(data.productId);
+    if (!product) {
+      throw new ShopError({ domain: "inventory", code: ERROR_CODES.UNKNOWN_PRODUCT, message: "Το προϊόν δεν υπάρχει στον κατάλογο.", status: 404 });
+    }
+
+    const supabase = getSupabaseAdmin();
+    const { error } = await supabase
+      .from("inventory")
+      .upsert({
+        product_id: data.productId,
+        sku: data.sku ?? null,
+        stock: data.stock,
+        reserved: data.reserved ?? 0,
+        low_stock_threshold: data.lowStockThreshold ?? 3,
+        updated_at: new Date().toISOString(),
+      }, { onConflict: "product_id" });
+
+    if (error) {
+      throw new ShopError({ domain: "inventory", code: ERROR_CODES.UNKNOWN, message: "Δεν ήταν δυνατή η ενημέρωση του αποθέματος.", status: 500, cause: error });
+    }
+
+    return { ok: true };
+  });

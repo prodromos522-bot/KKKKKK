@@ -1,0 +1,187 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+
+// Mocks πριν από κάθε import του module υπό δοκιμή.
+vi.mock("../lib/supabase.server", () => ({ getSupabaseAdmin: vi.fn() }));
+vi.mock("../lib/payment.service", () => ({
+  paymentService: { capturePayment: vi.fn() },
+}));
+vi.mock("../lib/notification.service", () => ({
+  sendNotification: vi.fn().mockResolvedValue(undefined),
+}));
+vi.mock("../lib/inventory.service", () => ({
+  assertStock: vi.fn(),
+  decrementStock: vi.fn(),
+  lowStockIds: vi.fn().mockReturnValue([]),
+  LOW_STOCK_THRESHOLD: 3,
+}));
+
+import { saveOrderServer } from "../lib/orders.functions";
+import { getSupabaseAdmin } from "../lib/supabase.server";
+import { paymentService } from "../lib/payment.service";
+import { sendNotification } from "../lib/notification.service";
+import { assertStock, decrementStock, lowStockIds } from "../lib/inventory.service";
+import { ShopError, ERROR_CODES } from "../lib/errors";
+
+const VALID_INPUT = {
+  number: "SV12345678",
+  name: "Τεστ Πελάτης",
+  email: "test@example.com",
+  phone: "2100000000",
+  address: "Οδος 1, Αθήνα",
+  payment: "paypal",
+  items: [{ id: "p1", qty: 2 }],
+  paymentIntentId: "intent-123",
+  shippingMethod: "standard",
+};
+
+/** Ψευδο-supabase: .from().insert() / .update().eq() με configure σφάλματα. */
+function makeSupabase(opts: { insertError?: unknown; selectSingle?: { data?: unknown; error?: unknown } } = {}) {
+  const chained: Record<string, unknown> = {};
+  const builder = {
+    insert: vi.fn(() => Promise.resolve({ error: opts.insertError ?? null })),
+    select: vi.fn(() => builder),
+    eq: vi.fn(() => builder),
+    single: vi.fn(() => Promise.resolve({ data: opts.selectSingle?.data ?? null, error: opts.selectSingle?.error ?? null })),
+    update: vi.fn(() => builder),
+    order: vi.fn(() => builder),
+    limit: vi.fn(() => builder),
+  };
+  const from = vi.fn(() => builder);
+  return { from, builder };
+}
+
+// saveOrderServer είναι createServerFn handler — το καλούμε μέσω του
+// εκτελέσιμου αντικειμένου. Σε test περιβάλλον το TanStack createServerFn
+// επιστρέφει καλούμενη συνάρτηση (το .handler/αποτέλεσμα κρατά τον handler).
+async function callSaveOrder(input: unknown) {
+  const fn = saveOrderServer as unknown as (args?: unknown) => Promise<unknown>;
+  // Ορισμένες εκδόσεις θέλουν { data: input }, άλλες το input απευθείας.
+  try {
+    return await fn.call(null, { data: input });
+  } catch (e) {
+    if (e instanceof TypeError) return await (fn as unknown as (i: unknown) => Promise<unknown>)(input);
+    throw e;
+  }
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+});
+
+describe("saveOrderServer", () => {
+  it("happy path: capture, insert, decrement, notifications", async () => {
+    const sb = makeSupabase();
+    vi.mocked(getSupabaseAdmin).mockReturnValue(sb as never);
+    vi.mocked(paymentService.capturePayment).mockResolvedValue({
+      ok: true,
+      transactionId: "cap-1",
+      amount: 42,
+    });
+    vi.mocked(lowStockIds).mockReturnValue([]);
+
+    const result = (await callSaveOrder(VALID_INPUT)) as { ok: boolean; captureId: string | null };
+    expect(result.ok).toBe(true);
+    expect(result.captureId).toBe("cap-1");
+
+    // capture κλήθηκε με τη μέθοδο και το intent
+    expect(paymentService.capturePayment).toHaveBeenCalledWith("paypal", "intent-123");
+    // insert έγινε με status = paid (online payment)
+    expect(sb.builder.insert).toHaveBeenCalled();
+    expect(decrementStock).toHaveBeenCalled();
+    expect(sendNotification).toHaveBeenCalled();
+  });
+
+  it("capture failure: δεν γίνεται insert, δεν μειώνεται απόθεμα", async () => {
+    vi.mocked(getSupabaseAdmin).mockReturnValue(makeSupabase() as never);
+    vi.mocked(paymentService.capturePayment).mockResolvedValue({
+      ok: false,
+      error: "provider down",
+    });
+
+    await expect(callSaveOrder(VALID_INPUT)).rejects.toMatchObject({
+      code: ERROR_CODES.PAYMENT_PROVIDER_FAILED,
+      status: 402,
+    });
+    expect(decrementStock).not.toHaveBeenCalled();
+    expect(sendNotification).not.toHaveBeenCalled();
+  });
+
+  it("capture throw: αποτυγχάνει με το ίδιο σφάλμα", async () => {
+    vi.mocked(getSupabaseAdmin).mockReturnValue(makeSupabase() as never);
+    vi.mocked(paymentService.capturePayment).mockRejectedValue(new Error("network"));
+
+    await expect(callSaveOrder(VALID_INPUT)).rejects.toThrow("network");
+    expect(decrementStock).not.toHaveBeenCalled();
+  });
+
+  it("insert failure: πετάει ShopError ORDER_SAVE_FAILED και ΔΕΝ μειώνει απόθεμα", async () => {
+    const insertError = { message: "db down" };
+    const sb = makeSupabase({ insertError });
+    vi.mocked(getSupabaseAdmin).mockReturnValue(sb as never);
+    vi.mocked(paymentService.capturePayment).mockResolvedValue({
+      ok: true,
+      transactionId: "cap-2",
+    });
+
+    await expect(callSaveOrder(VALID_INPUT)).rejects.toMatchObject({
+      code: ERROR_CODES.ORDER_SAVE_FAILED,
+      status: 500,
+    });
+    // Το decrement γίνεται ΜΟΝΟ μετά επιτυχημένη εγγραφή.
+    expect(decrementStock).not.toHaveBeenCalled();
+  });
+
+  it("εκτός-σύνδεσης πληρωμή (bank): δεν καλεί capture, status = pending", async () => {
+    const sb = makeSupabase();
+    vi.mocked(getSupabaseAdmin).mockReturnValue(sb as never);
+    vi.mocked(lowStockIds).mockReturnValue([]);
+
+    const result = (await callSaveOrder({ ...VALID_INPUT, payment: "bank", paymentIntentId: undefined })) as {
+      ok: boolean;
+      status: string;
+      captureId: string | null;
+    };
+    expect(result.ok).toBe(true);
+    expect(result.status).toBe("pending");
+    expect(result.captureId).toBeNull();
+    expect(paymentService.capturePayment).not.toHaveBeenCalled();
+  });
+
+  it("λήπτης low-stock ειδοποίησης καλείται για κάθε id", async () => {
+    const sb = makeSupabase();
+    vi.mocked(getSupabaseAdmin).mockReturnValue(sb as never);
+    vi.mocked(paymentService.capturePayment).mockResolvedValue({ ok: true, transactionId: "cap-3" });
+    vi.mocked(lowStockIds).mockReturnValue(["a", "b"]);
+
+    await callSaveOrder(VALID_INPUT);
+    const lowStockCalls = vi.mocked(sendNotification).mock.calls.filter((c) => c[0] === "low-stock");
+    expect(lowStockCalls).toHaveLength(2);
+    expect(lowStockCalls.map((c) => c[2]?.productId)).toEqual(["a", "b"]);
+  });
+
+  it("αποτυχία notification δεν αποτυγχαίνει την παραγγελία", async () => {
+    const sb = makeSupabase();
+    vi.mocked(getSupabaseAdmin).mockReturnValue(sb as never);
+    vi.mocked(paymentService.capturePayment).mockResolvedValue({ ok: true, transactionId: "cap-4" });
+    vi.mocked(sendNotification).mockRejectedValue(new Error("smtp down"));
+
+    const result = (await callSaveOrder(VALID_INPUT)) as { ok: boolean };
+    expect(result.ok).toBe(true);
+    expect(decrementStock).toHaveBeenCalled();
+  });
+
+  it("assertStock rejection περνάει στον χρήστη (409)", async () => {
+    vi.mocked(getSupabaseAdmin).mockReturnValue(makeSupabase() as never);
+    vi.mocked(assertStock).mockImplementation(() => {
+      throw new ShopError({
+        domain: "inventory",
+        code: ERROR_CODES.INSUFFICIENT_STOCK,
+        message: "Το απόθεμα δεν επαρκεί.",
+        status: 409,
+      });
+    });
+
+    await expect(callSaveOrder(VALID_INPUT)).rejects.toMatchObject({ status: 409 });
+    expect(paymentService.capturePayment).not.toHaveBeenCalled();
+  });
+});

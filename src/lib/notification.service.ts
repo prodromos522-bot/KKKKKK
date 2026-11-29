@@ -1,0 +1,233 @@
+/**
+ * Κεντρικό σύστημα ειδοποιήσεων (Email / SMS / In-app).
+ *
+ * Γράφει κάθε ειδοποίηση στον πίνακα `notifications` της Supabase
+ * (service-role key, server-only) και καλεί έναν optional email provider.
+ * Θέλετε πραγματικά email; ενσωματώστε Resend / SendGrid / SMTP στη
+ * συνάρτηση `sendEmail` παρακάτω.
+ */
+import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
+import { getSupabaseAdmin } from "./supabase.server";
+import { ShopError, ERROR_CODES, logShopError } from "./errors";
+
+export type NotificationKind =
+  | "order-confirmation"
+  | "payment-confirmation"
+  | "shipping-update"
+  | "password-reset"
+  | "low-stock"
+  | "admin";
+
+export interface NotificationInput {
+  kind: NotificationKind;
+  recipient: string; // email ή 'admin'
+  payload: Record<string, unknown>;
+}
+
+const RESEND_API_KEY = process.env["RESEND_API_KEY"];
+const RESEND_FROM_EMAIL = process.env["RESEND_FROM_EMAIL"] || "onboarding@resend.dev";
+
+function renderEmail(kind: NotificationKind, payload: Record<string, unknown>): { subject: string; html: string } {
+  const baseStyles =
+    "font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; color:#111827; line-height:1.5;";
+  const button =
+    "display:inline-block;background:#111827;color:#ffffff;text-decoration:none;padding:10px 20px;border-radius:6px;font-weight:600;margin-top:16px;";
+
+  switch (kind) {
+    case "order-confirmation": {
+      const items = (Array.isArray(payload.items) ? payload.items : [] as Array<{ name: string; qty: number; price: number }>)
+        .map((i) => `<li>${i.qty}× ${i.name} — ${Number(i.price).toFixed(2)} €</li>`)
+        .join("");
+      return {
+        subject: "Επιβεβαίωση παραγγελίας — SERVERA",
+        html: `<div style="${baseStyles}">
+          <h1>Ευχαριστούμε για την παραγγελία σας!</h1>
+          <p>Αριθμός παραγγελίας: <strong>${payload.orderNumber}</strong></p>
+          <p>Σύνολο: <strong>${Number(payload.total).toFixed(2)} €</strong></p>
+          <ul>${items}</ul>
+          <p>Θα σας ενημερώσουμε για την αποστολή.</p>
+        </div>`,
+      };
+    }
+    case "payment-confirmation": {
+      return {
+        subject: "Επιβεβαίωση πληρωμής — SERVERA",
+        html: `<div style="${baseStyles}">
+          <h1>Η πληρωμή σας ολοκληρώθηκε!</h1>
+          <p>Αριθμός παραγγελίας: <strong>${payload.orderNumber}</strong></p>
+          <p>Ποσό: <strong>${Number(payload.amount).toFixed(2)} €</strong></p>
+          <p>Τρανζακτία: <strong>${payload.transactionId}</strong></p>
+        </div>`,
+      };
+    }
+    case "shipping-update": {
+      return {
+        subject: "Αποστολή παραγγελίας — SERVERA",
+        html: `<div style="${baseStyles}">
+          <h1>Η παραγγελία σας αποστέλθηκε!</h1>
+          <p>Αριθμός παραγγελίας: <strong>${payload.orderNumber}</strong></p>
+          <p>Φορέα μεταφοράς: <strong>${payload.carrier ?? "—"}</strong></p>
+          <p>Αριθμός αποστολή: <strong>${payload.trackingNumber ?? "—"}</strong></p>
+        </div>`,
+      };
+    }
+    case "password-reset": {
+      return {
+        subject: "Επαναφορά κωδικού — SERVERA",
+        html: `<div style="${baseStyles}">
+          <h1>Επαναφορά κωδικού πρόσβασης</h1>
+          <p>Θα λάβατε ξεχωριστό σύνδεσμο για να ορίσετε νέο κωδικό.</p>
+        </div>`,
+      };
+    }
+    case "low-stock": {
+      return {
+        subject: "⚠️ Χαμηλό απόθεμα — SERVERA",
+        html: `<div style="${baseStyles}">
+          <h1>Ειδοποίηση χαμηλού αποθέματος</h1>
+          <p>Προϊόν: <strong>${payload.productId}</strong></p>
+          <p>Καθέκτο: <strong>${payload.threshold}</strong></p>
+          <p>Παραγγελία: <strong>${payload.orderNumber}</strong></p>
+        </div>`,
+      };
+    }
+    case "admin": {
+      return {
+        subject: "ΑΔΜΙΝ ειδοποίηση — SERVERA",
+        html: `<div style="${baseStyles}"><h1>ΑΔΜΙΝ ειδοποίηση</h1><p>${JSON.stringify(payload)}</p></div>`,
+      };
+    }
+    default: {
+      return {
+        subject: "SERVERA ειδοποίηση",
+        html: `<div style="${baseStyles}"><p>${JSON.stringify(payload)}</p></div>`,
+      };
+    }
+  }
+}
+
+/** Αποστολή email μέσω Resend REST API (χωρίς νέο npm package — απλά fetch). */
+async function sendEmail(kind: NotificationKind, recipient: string, payload: Record<string, unknown>): Promise<void> {
+  if (!RESEND_API_KEY) {
+    logShopError(new Error("RESEND_API_KEY not configured"), { stage: "sendEmail.missing-key" });
+    console.log(`[notification/email] ${kind} → ${recipient} (Resend not configured)`, payload);
+    return;
+  }
+
+  const { subject, html } = renderEmail(kind, payload);
+
+  try {
+    const res = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${RESEND_API_KEY}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        from: `SERVERA <${RESEND_FROM_EMAIL}>`,
+        to: [recipient],
+        subject,
+        html,
+      }),
+    });
+
+    if (!res.ok) {
+      const body = await res.text();
+      logShopError(new Error(`Resend API failed [${res.status}]: ${body}`), { stage: "sendEmail.resend" });
+      return;
+    }
+
+    console.log(`[notification/email] ${kind} → ${recipient} sent via Resend`);
+  } catch (err: unknown) {
+    logShopError(err, { stage: "sendEmail.fetch" });
+  }
+}
+
+/** Επεξεργασία ειδοποίησης: αποθήκευση στη Supabase + αποστολή email. */
+async function processNotification(kind: NotificationKind, recipient: string, payload: Record<string, unknown>) {
+  const supabase = getSupabaseAdmin();
+  const { error } = await supabase.from("notifications").insert({
+    kind,
+    recipient,
+    payload,
+    sent: false,
+  });
+  if (error) {
+    logShopError(error, { stage: "processNotification.insert" });
+    throw new ShopError({
+      domain: "api",
+      code: ERROR_CODES.UNKNOWN,
+      message: "Δεν ήταν δυνατή η αποθήκευση της ειδοποίησης.",
+      status: 500,
+      cause: error,
+    });
+  }
+
+  try {
+    await sendEmail(kind, recipient, payload);
+    await supabase
+      .from("notifications")
+      .update({ sent: true })
+      .eq("recipient", recipient)
+      .eq("kind", kind)
+      .order("created_at", { ascending: false })
+      .limit(1);
+  } catch (emailErr) {
+    logShopError(emailErr, { stage: "processNotification.email", kind });
+    // Οχι critical — η ειδοποίηση είναι ήδη στη βάση
+  }
+}
+
+/** Δημόσια συνάρτηση για χρήση από άλλα server functions (χωρίς HTTP wrapper). */
+export async function sendNotification(kind: NotificationKind, recipient: string, payload: Record<string, unknown>) {
+  await processNotification(kind, recipient, payload);
+}
+
+/** Αποστολή ειδοποίησης από client (μέσω server function). */
+export const createNotification = createServerFn({ method: "POST" })
+  .inputValidator(
+    (d) =>
+      z
+        .object({
+          kind: z.enum([
+            "order-confirmation",
+            "payment-confirmation",
+            "shipping-update",
+            "password-reset",
+            "low-stock",
+            "admin",
+          ]),
+          recipient: z.string().min(1).max(200),
+          payload: z.record(z.unknown()).default({}),
+        })
+        .parse(d),
+  )
+  .handler(async ({ data }) => {
+    await processNotification(data.kind, data.recipient, data.payload);
+    return { ok: true };
+  });
+
+/** Φορτώνει μη-αποστελμένες ειδοποιήσεις για admin (π.χ. low-stock alerts). */
+export const listUnsentNotifications = createServerFn({ method: "POST" })
+  .inputValidator((d) => z.object({}).parse(d))
+  .handler(async () => {
+    const supabase = getSupabaseAdmin();
+    const { data: notifications, error } = await supabase
+      .from("notifications")
+      .select("*")
+      .eq("sent", false)
+      .order("created_at", { ascending: false })
+      .limit(100);
+    if (error) {
+      logShopError(error, { stage: "listUnsentNotifications" });
+      throw new ShopError({
+        domain: "api",
+        code: ERROR_CODES.UNKNOWN,
+        message: "Δεν ήταν δυνατή η φόρτωση των ειδοποιήσεων.",
+        status: 500,
+        cause: error,
+      });
+    }
+    return notifications ?? [];
+  });
