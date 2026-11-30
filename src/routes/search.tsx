@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { ProductGrid } from "@/components/shop/ProductGrid";
-import { searchCatalog, facetsFor, autocomplete, SORT_OPTIONS, type SortKey } from "@/lib/catalog";
-import { cn } from "@/lib/utils";
+import { ProductResults } from "@/components/shop/ProductResults";
+import { CatalogSidebar } from "@/components/shop/CatalogSidebar";
+import { searchCatalog, facetsFor, autocomplete, type SortKey } from "@/lib/catalog";
 
 export const Route = createFileRoute("/search")({
   validateSearch: (s: Record<string, unknown>): {
@@ -102,62 +102,19 @@ function SearchPage() {
             )}
           </div>
 
-          <div>
-            <h2 className="mb-2 text-sm font-bold">Ταξινόμηση</h2>
-            <select
-              value={sort ?? "relevance"}
-              onChange={(e) => setParam("sort", e.target.value)}
-              aria-label="Ταξινόμηση"
-              className="h-9 w-full rounded-sm border border-input bg-background px-2 text-sm"
-            >
-              {SORT_OPTIONS.map((o) => (
-                <option key={o.value} value={o.value}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <h2 className="mb-2 text-sm font-bold">Brand</h2>
-            <ul className="max-h-56 space-y-1 overflow-y-auto text-sm">
-              {facets.brands.slice(0, 20).map(({ brand: b, count }) => {
-                const checked = (brand ?? []).includes(b);
-                return (
-                  <li key={b}>
-                    <label className="flex items-center gap-2">
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={() => {
-                          const next = checked
-                            ? (brand ?? []).filter((x) => x !== b)
-                            : [...(brand ?? []), b];
-                          setParam("brand", next.length ? next : undefined);
-                        }}
-                        className="size-4 accent-foreground"
-                      />
-                      <span className="flex-1">{b}</span>
-                      <span className="text-muted-foreground">{count}</span>
-                    </label>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-
-          <div>
-            <h2 className="mb-2 text-sm font-bold">Μέγιστη τιμή</h2>
-            <input
-              type="number"
-              min={0}
-              value={max ?? ""}
-              onChange={(e) => setParam("max", e.target.value || undefined)}
-              placeholder="π.χ. 50"
-              aria-label="Μέγιστη τιμή"
-              className="h-9 w-full rounded-sm border border-input bg-background px-2 text-sm"
-            />
-          </div>
+          <CatalogSidebar
+            facets={facets}
+            selectedBrands={brand ?? []}
+            maxPrice={max}
+            sort={filters.sort}
+            onSortChange={(value) => setParam("sort", value)}
+            onMaxChange={(value) => setParam("max", value)}
+            onBrandToggle={(b) => {
+              const current = brand ?? [];
+              const next = current.includes(b) ? current.filter((x) => x !== b) : [...current, b];
+              setParam("brand", next.length ? next : undefined);
+            }}
+          />
         </aside>
 
         {/* Αποτελέσματα */}
@@ -177,7 +134,7 @@ function SearchPage() {
               </Link>
             </div>
           ) : (
-            <ProductGrid key={JSON.stringify(filters)} products={results} />
+            <ProductResults key={JSON.stringify(filters)} products={results} />
           )}
         </div>
       </div>
