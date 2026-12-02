@@ -15,6 +15,7 @@ import { CartProvider } from "@/lib/cart";
 import { SiteHeader } from "@/components/shop/SiteHeader";
 import { SiteFooter } from "@/components/shop/SiteFooter";
 import { CartSheet } from "@/components/shop/CartSheet";
+import { CookieConsent } from "@/components/shop/CookieConsent";
 import { Toaster } from "@/components/ui/sonner";
 
 function NotFoundComponent() {
@@ -147,6 +148,7 @@ function RootComponent() {
         </div>
         <CartSheet />
         <Toaster position="bottom-right" />
+        <CookieConsent />
       </CartProvider>
     </QueryClientProvider>
   );

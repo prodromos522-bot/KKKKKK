@@ -211,7 +211,9 @@ function CheckoutPage() {
               name="phone"
               required
               type="tel"
-              placeholder="Τηλέφωνο"
+              pattern="[0-9+()\-\s]{7,20}"
+              title="Εισάγετε έγκυρο αριθμό τηλεφώνου (7-20 χαρακτήρες, ψηφία/+/-/κενά)"
+              placeholder="Τηλέφωνο (π.χ. 6912345678)"
               aria-label="Τηλέφωνο"
               className={field}
             />
@@ -356,6 +358,26 @@ function CheckoutPage() {
             <span>{formatPrice(totals.total)}</span>
           </div>
         </div>
+        <label className="flex items-start gap-2 text-xs text-muted-foreground">
+          <input
+            type="checkbox"
+            name="termsAccepted"
+            required
+            aria-label="Αποδοχή όρων χρήσης και πολιτικής απορρήτου"
+            className="mt-0.5 size-4 accent-foreground"
+          />
+          <span>
+            Έχω διαβάσει και αποδέχομαι τους{" "}
+            <Link to="/terms" target="_blank" className="underline hover:text-foreground">
+              Όρους Χρήσης
+            </Link>{" "}
+            και την{" "}
+            <Link to="/privacy" target="_blank" className="underline hover:text-foreground">
+              Πολιτική Απορρήτου
+            </Link>
+            .
+          </span>
+        </label>
         {onlinePayment ? (
           <PaypalButton
             key={payment}

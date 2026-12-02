@@ -24,7 +24,11 @@ const orderInput = z.object({
   number: z.string().min(1).max(20),
   name: z.string().min(1).max(200),
   email: z.string().email().max(200),
-  phone: z.string().min(1).max(50),
+  phone: z
+    .string()
+    .min(7)
+    .max(20)
+    .regex(/^[0-9+()\-\s]{7,20}$/, "Μη έγκυρος αριθμός τηλεφώνου."),
   address: z.string().min(1).max(500),
   payment: z.enum(PAYMENT_METHODS),
   items: z
