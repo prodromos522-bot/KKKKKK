@@ -17,6 +17,7 @@ export type NotificationKind =
   | "shipping-update"
   | "password-reset"
   | "low-stock"
+  | "contact-message"
   | "admin";
 
 export interface NotificationInput {
@@ -27,6 +28,11 @@ export interface NotificationInput {
 
 const RESEND_API_KEY = process.env["RESEND_API_KEY"];
 const RESEND_FROM_EMAIL = process.env["RESEND_FROM_EMAIL"] || "onboarding@resend.dev";
+// Πραγματικό email του καταστήματος για ειδοποιήσεις "admin" (low-stock, νέο
+// μήνυμα επικοινωνίας, κλπ). Πριν, το recipient="admin" περνούσε ως κυριολεκτικό
+// string στο Resend "to" — ποτέ δεν θα έφτανε πουθενά. Fallback στο ίδιο FROM
+// email όταν δεν έχει οριστεί ξεχωριστό ADMIN_EMAIL.
+const ADMIN_EMAIL = process.env["ADMIN_EMAIL"] || RESEND_FROM_EMAIL;
 
 function renderEmail(kind: NotificationKind, payload: Record<string, unknown>): { subject: string; html: string } {
   const baseStyles =
@@ -92,6 +98,19 @@ function renderEmail(kind: NotificationKind, payload: Record<string, unknown>): 
         </div>`,
       };
     }
+    case "contact-message": {
+      return {
+        subject: `Νέο μήνυμα επικοινωνίας — SERVERA${payload["subject"] ? ` (${payload["subject"]})` : ""}`,
+        html: `<div style="${baseStyles}">
+          <h1>Νέο μήνυμα από τη φόρμα επικοινωνίας</h1>
+          <p>Όνομα: <strong>${payload["name"]}</strong></p>
+          <p>Email: <strong>${payload["email"]}</strong></p>
+          ${payload["subject"] ? `<p>Θέμα: <strong>${payload["subject"]}</strong></p>` : ""}
+          <p>Μήνυμα:</p>
+          <p style="white-space:pre-wrap;border-left:3px solid #e5e7eb;padding-left:12px;">${payload["message"]}</p>
+        </div>`,
+      };
+    }
     case "admin": {
       return {
         subject: "ΑΔΜΙΝ ειδοποίηση — SERVERA",
@@ -116,6 +135,9 @@ async function sendEmail(kind: NotificationKind, recipient: string, payload: Rec
   }
 
   const { subject, html } = renderEmail(kind, payload);
+  // Το "admin" δεν είναι έγκυρη email διεύθυνση — μετατρέπεται στο πραγματικό
+  // ADMIN_EMAIL πριν σταλεί στο Resend.
+  const to = recipient === "admin" ? ADMIN_EMAIL : recipient;
 
   try {
     const res = await fetch("https://api.resend.com/emails", {
@@ -126,7 +148,7 @@ async function sendEmail(kind: NotificationKind, recipient: string, payload: Rec
       },
       body: JSON.stringify({
         from: `SERVERA <${RESEND_FROM_EMAIL}>`,
-        to: [recipient],
+        to: [to],
         subject,
         html,
       }),
@@ -138,7 +160,7 @@ async function sendEmail(kind: NotificationKind, recipient: string, payload: Rec
       return;
     }
 
-    console.log(`[notification/email] ${kind} → ${recipient} sent via Resend`);
+    console.log(`[notification/email] ${kind} → ${to} sent via Resend`);
   } catch (err: unknown) {
     logShopError(err, { stage: "sendEmail.fetch" });
   }

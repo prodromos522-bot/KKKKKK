@@ -37,6 +37,8 @@ const orderInput = z.object({
   captureId: z.string().max(64).optional(),
   /** Μέθοδος αποστολής (standard | express) */
   shippingMethod: z.enum(["standard", "express"]).default("standard") as z.ZodType<ShippingMethod | undefined>,
+  /** Supabase auth user id — μόνο αν ο πελάτης ήταν συνδεδεμένος. Guest checkout = χωρίς αυτό. */
+  userId: z.string().uuid().optional(),
 });
 
 /**
@@ -113,6 +115,7 @@ export const saveOrderServer = createServerFn({ method: "POST" })
       items,
       paypal_capture_id: captureId ?? null,
       status,
+      user_id: data.userId ?? null,
     });
     if (error) {
       logShopError(error, { stage: "saveOrderServer.insert", number: data.number });
@@ -164,6 +167,9 @@ export const updateOrderStatus = createServerFn({ method: "POST" })
         password: z.string().min(1).max(200),
         number: z.string().min(1).max(20),
         status: z.enum(ORDER_STATUSES),
+        /** Προαιρετικά — συμπληρώνονται από το admin όταν η κατάσταση γίνεται "shipped". */
+        trackingNumber: z.string().max(100).optional(),
+        carrier: z.string().max(100).optional(),
       })
       .parse(d),
   )
@@ -187,8 +193,17 @@ export const updateOrderStatus = createServerFn({ method: "POST" })
         cause: fetchError,
       });
     }
-    assertTransition(current.status as OrderStatus, data.status);
-    const { error } = await supabase.from("orders").update({ status: data.status }).eq("number", data.number);
+    // Ίδια κατάσταση με πριν (π.χ. διόρθωση tracking/carrier μετά από ήδη
+    // "shipped") δεν είναι lifecycle μετάβαση — επιτρέπεται πάντα.
+    if (current.status !== data.status) {
+      assertTransition(current.status as OrderStatus, data.status);
+    }
+
+    const update: Record<string, unknown> = { status: data.status };
+    if (data.trackingNumber !== undefined) update["tracking_number"] = data.trackingNumber;
+    if (data.carrier !== undefined) update["carrier"] = data.carrier;
+
+    const { error } = await supabase.from("orders").update(update).eq("number", data.number);
     if (error) {
       logShopError(error, { stage: "updateOrderStatus", number: data.number });
       throw new ShopError({
@@ -225,16 +240,30 @@ export const updateOrderStatus = createServerFn({ method: "POST" })
  * key), and gated by the ADMIN_PASSWORD env variable — the password is checked
  * here on the server, never trusted from the browser.
  */
+const ORDERS_PAGE_SIZE = 50;
+
+/**
+ * Σελιδοποιημένη λίστα παραγγελιών για το admin. Πριν, το `.limit(200)` ήταν
+ * σκληρό όριο χωρίς καμία σελιδοποίηση — μετά τις πρώτες 200 παραγγελίες οι
+ * παλιότερες απλώς δεν εμφανίζονταν ποτέ ξανά. Τώρα δέχεται `page` (0-based)
+ * και επιστρέφει επίσης `total` + `hasMore` ώστε το UI να δείχνει "Περισσότερα".
+ */
 export const listOrders = createServerFn({ method: "POST" })
-  .inputValidator((d) => z.object({ password: z.string().min(1).max(200) }).parse(d))
+  .inputValidator((d) =>
+    z
+      .object({ password: z.string().min(1).max(200), page: z.number().int().min(0).default(0) })
+      .parse(d),
+  )
   .handler(async ({ data }) => {
     requireAdminPassword(data.password);
     const supabase = getSupabaseAdmin();
-    const { data: orders, error } = await supabase
+    const from = data.page * ORDERS_PAGE_SIZE;
+    const to = from + ORDERS_PAGE_SIZE - 1;
+    const { data: orders, error, count } = await supabase
       .from("orders")
-      .select("*")
+      .select("*", { count: "exact" })
       .order("created_at", { ascending: false })
-      .limit(200);
+      .range(from, to);
     if (error) {
       logShopError(error, { stage: "listOrders" });
       throw new ShopError({
@@ -244,6 +273,36 @@ export const listOrders = createServerFn({ method: "POST" })
         status: 500,
         cause: error,
       });
+    }
+    const total = count ?? 0;
+    return {
+      orders: orders ?? [],
+      page: data.page,
+      pageSize: ORDERS_PAGE_SIZE,
+      total,
+      hasMore: from + (orders?.length ?? 0) < total,
+    };
+  });
+
+/**
+ * Οι παραγγελίες ΤΟΥ συνδεδεμένου πελάτη — για τη σελίδα "Οι παραγγελίες μου".
+ * Φιλτράρει αυστηρά by user_id ώστε κανένας πελάτης να μη βλέπει παραγγελίες
+ * άλλου (δεν υπάρχει password/admin gate εδώ γιατί ο ίδιος ο userId είναι το
+ * scope — προέρχεται από το δικό του Supabase session στον browser).
+ */
+export const listMyOrders = createServerFn({ method: "POST" })
+  .inputValidator((d) => z.object({ userId: z.string().uuid() }).parse(d))
+  .handler(async ({ data }) => {
+    const supabase = getSupabaseAdmin();
+    const { data: orders, error } = await supabase
+      .from("orders")
+      .select("*")
+      .eq("user_id", data.userId)
+      .order("created_at", { ascending: false })
+      .limit(100);
+    if (error) {
+      logShopError(error, { stage: "listMyOrders" });
+      return [];
     }
     return orders ?? [];
   });

@@ -9,8 +9,8 @@
 import { createClient, type Session, type User } from "@supabase/supabase-js";
 import { ShopError, ERROR_CODES, userFacingMessage } from "./errors";
 
-const anonKey = import.meta.env["VITE_SUPABASE_URL"] as string | undefined;
-const anonUrl = import.meta.env["VITE_SUPABASE_ANON_KEY"] as string | undefined;
+const anonUrl = import.meta.env["VITE_SUPABASE_URL"] as string | undefined;
+const anonKey = import.meta.env["VITE_SUPABASE_ANON_KEY"] as string | undefined;
 
 function getClient() {
   const url = anonUrl;
@@ -87,6 +87,24 @@ export const authService = {
     }
   },
 
+  /**
+   * Σύνδεση μέσω Google. Χρειάζεται να έχετε ενεργοποιήσει τον πάροχο Google
+   * στο Supabase (Authentication → Providers) με το δικό σας Google OAuth
+   * client — διαφορετικά το Supabase επιστρέφει σφάλμα "provider is not
+   * enabled", που εμφανίζεται εδώ σαν φιλικό μήνυμα.
+   */
+  async signInWithGoogle() {
+    try {
+      const { error } = await getClient().auth.signInWithOAuth({
+        provider: "google",
+        options: { redirectTo: `${window.location.origin}/account` },
+      });
+      if (error) throw error;
+    } catch (err: unknown) {
+      throw mapAuthError(err);
+    }
+  },
+
   async getSession(): Promise<Session | null> {
     try {
       const { data } = await getClient().auth.getSession();
@@ -135,6 +153,15 @@ function mapAuthError(err: unknown): ShopError {
       code: ERROR_CODES.AUTH_WEAK_PASSWORD,
       message: "Ο κωδικός πρέπει να έχει τουλάχιστον 6 χαρακτήρες.",
       status: 400,
+      cause: err,
+    });
+  }
+  if (/provider is not enabled|unsupported provider/i.test(msg)) {
+    return new ShopError({
+      domain: "auth",
+      code: ERROR_CODES.AUTH_REQUIRED,
+      message: "Η σύνδεση μέσω Google δεν είναι ακόμα ενεργοποιημένη για αυτό το κατάστημα.",
+      status: 503,
       cause: err,
     });
   }

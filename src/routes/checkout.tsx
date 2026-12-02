@@ -8,6 +8,7 @@ import { PaypalButton } from "@/components/shop/PaypalButton";
 import { useCart } from "@/lib/cart";
 import { newOrderNumber, saveOrder, type Order } from "@/lib/orders";
 import { saveOrderServer } from "@/lib/orders.functions";
+import { authService } from "@/lib/auth.service";
 import { userFacingMessage } from "@/lib/errors";
 import { paymentOptions } from "@/lib/payments";
 import { computeTotals, formatPrice, type PaymentMethod } from "@/lib/pricing";
@@ -51,7 +52,15 @@ function CheckoutPage() {
   const [shippingMethod, setShippingMethod] = useState<ShippingMethod>("standard");
   const [done, setDone] = useState<{ number: string; email: string; total: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [userId, setUserId] = useState<string | undefined>(undefined);
   const formRef = useRef<HTMLFormElement>(null);
+
+  // Αν ο πελάτης είναι συνδεδεμένος, η παραγγελία συνδέεται με τον λογαριασμό
+  // του (user_id) ώστε να εμφανίζεται στο "Οι παραγγελίες μου" από
+  // οποιαδήποτε συσκευή. Guest checkout δουλεύει κανονικά χωρίς αυτό.
+  useEffect(() => {
+    authService.getUser().then((u) => setUserId(u?.id)).catch(() => setUserId(undefined));
+  }, []);
   const totals = computeTotals(
     items.map((i) => ({ price: i.product.price, qty: i.qty })),
     payment,
@@ -130,6 +139,7 @@ function CheckoutPage() {
         shippingMethod,
         items: items.map((i) => ({ id: i.product.id, qty: i.qty })),
         ...(captureId ? { paypalCaptureId: captureId } : {}),
+        ...(userId ? { userId } : {}),
       },
     }).catch((err: unknown) => {
       setError(userFacingMessage(err));

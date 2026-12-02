@@ -62,6 +62,12 @@ create table if not exists public.orders (
   carrier text
 );
 
+-- Συνδέει την παραγγελία με τον συνδεδεμένο χρήστη (null για guest checkout).
+-- `add column if not exists` ώστε να τρέχει με ασφάλεια και σε ήδη υπάρχουσα
+-- βάση, όχι μόνο σε νέα εγκατάσταση.
+alter table public.orders add column if not exists user_id uuid references auth.users(id) on delete set null;
+create index if not exists orders_user_id_idx on public.orders(user_id);
+
 alter table public.orders enable row level security;
 
 -- =========================================================
@@ -166,7 +172,7 @@ alter table public.order_items enable row level security;
 -- =========================================================
 create table if not exists public.notifications (
   id uuid primary key default gen_random_uuid(),
-  kind text not null,             -- order-confirmation | payment-confirmation | shipping-update | password-reset | low-stock | admin
+  kind text not null,             -- order-confirmation | payment-confirmation | shipping-update | password-reset | low-stock | contact-message | admin
   recipient text not null,        -- email ή 'admin'
   payload jsonb not null default '{}',
   sent boolean not null default false,
@@ -174,3 +180,17 @@ create table if not exists public.notifications (
 );
 
 alter table public.notifications enable row level security;
+
+-- =========================================================
+-- NEWSLETTER SUBSCRIBERS (ανώνυμη εγγραφή από το footer)
+-- =========================================================
+-- Ξεχωριστός πίνακας από το `users.newsletter` boolean: εκείνο είναι η
+-- προτίμηση ενός ήδη συνδεδεμένου πελάτη, ενώ αυτό δέχεται email από
+-- έναν ανώνυμο επισκέπτη που δεν έχει (ή δεν θέλει) λογαριασμό.
+create table if not exists public.newsletter_subscribers (
+  id uuid primary key default gen_random_uuid(),
+  email text not null unique,
+  created_at timestamptz not null default now()
+);
+
+alter table public.newsletter_subscribers enable row level security;

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { loadOrders, type Order } from "@/lib/orders";
+import { listMyOrders } from "@/lib/orders.functions";
 import { paymentOptions } from "@/lib/payments";
 import { formatPrice } from "@/lib/pricing";
 import { authService } from "@/lib/auth.service";
@@ -110,14 +111,61 @@ function AccountPage() {
         ))}
       </div>
 
-      {tab === "orders" ? <OrdersList /> : tab === "profile" ? <ProfileForm email={session.email} /> : <AddressesSection session={session} addresses={addresses} loading={addressLoading} />}
+      {tab === "orders" ? <OrdersList userId={session.id} /> : tab === "profile" ? <ProfileForm email={session.email} /> : <AddressesSection session={session} addresses={addresses} loading={addressLoading} />}
     </div>
   );
 }
 
-function OrdersList() {
+/** Μετατρέπει μια γραμμή του πίνακα `orders` (Supabase) στο ίδιο σχήμα Order
+ * που χρησιμοποιεί ήδη η σελίδα επιβεβαίωσης/localStorage. */
+function fromServerRow(row: Record<string, unknown>): Order {
+  return {
+    number: String(row["number"]),
+    date: String(row["created_at"]),
+    name: String(row["name"] ?? ""),
+    email: String(row["email"] ?? ""),
+    address: String(row["address"] ?? ""),
+    payment: row["payment"] as Order["payment"],
+    shippingMethod: row["shipping_method"] as Order["shippingMethod"],
+    total: Number(row["total"] ?? 0),
+    items: (row["items"] as Order["items"]) ?? [],
+    paypalCaptureId: row["paypal_capture_id"] as string | undefined,
+    status: row["status"] as string | undefined,
+    trackingNumber: row["tracking_number"] as string | undefined,
+  };
+}
+
+function OrdersList({ userId }: { userId: string }) {
   const [orders, setOrders] = useState<Order[]>([]);
-  useEffect(() => setOrders(loadOrders()), []);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const local = loadOrders();
+    // Δείχνουμε αμέσως ό,τι υπάρχει τοπικά (instant), μετά τα αντικαθιστούμε
+    // με τα παραγγελίες του λογαριασμού από το Supabase όταν φτάσουν — αυτές
+    // είναι η "αλήθεια" (φαίνονται από οποιαδήποτε συσκευή), το localStorage
+    // είναι μόνο εφεδρικό αν η κλήση αποτύχει (π.χ. Supabase δεν έχει ρυθμιστεί).
+    setOrders(local);
+    listMyOrders({ data: { userId } })
+      .then((rows) => {
+        if (rows.length > 0) {
+          const server = rows.map(fromServerRow);
+          // Συγχώνευση: κρατάμε και τοπικές παραγγελίες που (σπάνια) δεν
+          // πρόλαβαν να φτάσουν στο Supabase, χωρίς διπλοεγγραφές by number.
+          const serverNumbers = new Set(server.map((o) => o.number));
+          const extraLocal = local.filter((o) => !serverNumbers.has(o.number));
+          setOrders([...server, ...extraLocal]);
+        }
+      })
+      .catch(() => {
+        /* localStorage fallback already shown */
+      })
+      .finally(() => setLoading(false));
+  }, [userId]);
+
+  if (loading && orders.length === 0) {
+    return <p className="py-12 text-center text-muted-foreground">Φόρτωση παραγγελιών…</p>;
+  }
   if (orders.length === 0) {
     return (
       <p className="py-12 text-center text-muted-foreground">
@@ -298,6 +346,32 @@ function AuthForms({ onSignedIn }: { onSignedIn: () => void }) {
       <Button type="submit" className="w-full" disabled={busy} aria-busy={busy}>
         {busy ? "…" : mode === "login" ? "Σύνδεση" : mode === "register" ? "Εγγραφή" : "Αποστολή"}
       </Button>
+      {mode !== "forgot" && (
+        <>
+          <div className="flex items-center gap-3 text-xs text-muted-foreground">
+            <span className="h-px flex-1 bg-border" /> ή <span className="h-px flex-1 bg-border" />
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            className="w-full"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              setError(null);
+              try {
+                await authService.signInWithGoogle();
+                // Το Supabase κάνει redirect στο Google — δεν χρειάζεται άλλο εδώ.
+              } catch (err) {
+                setError(userFacingMessage(err));
+                setBusy(false);
+              }
+            }}
+          >
+            Συνέχεια με Google
+          </Button>
+        </>
+      )}
       <div className="flex justify-between text-xs">
         <button
           type="button"

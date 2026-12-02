@@ -55,6 +55,9 @@ type AdminTab = "orders" | "inventory";
 function AdminPage() {
   const [password, setPassword] = useState("");
   const [orders, setOrders] = useState<OrderRow[] | null>(null);
+  const [ordersPage, setOrdersPage] = useState(0);
+  const [ordersHasMore, setOrdersHasMore] = useState(false);
+  const [ordersTotal, setOrdersTotal] = useState(0);
   const [inventory, setInventory] = useState<InventoryItem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -67,10 +70,30 @@ function AdminPage() {
     setLoading(true);
     setError(null);
     try {
-      setOrders(await listOrders({ data: { password } }));
+      const result = await listOrders({ data: { password, page: 0 } });
+      setOrders(result.orders);
+      setOrdersPage(0);
+      setOrdersHasMore(result.hasMore);
+      setOrdersTotal(result.total);
       setTab("orders");
     } catch {
       setError("Λάθος κωδικός ή δεν είναι ρυθμισμένο το ADMIN_PASSWORD.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function loadMoreOrders() {
+    setLoading(true);
+    try {
+      const nextPage = ordersPage + 1;
+      const result = await listOrders({ data: { password, page: nextPage } });
+      setOrders((prev) => [...(prev ?? []), ...result.orders]);
+      setOrdersPage(nextPage);
+      setOrdersHasMore(result.hasMore);
+      setOrdersTotal(result.total);
+    } catch {
+      setError("Δεν ήταν δυνατή η φόρτωση επόμενων παραγγελιών.");
     } finally {
       setLoading(false);
     }
@@ -182,37 +205,55 @@ function AdminPage() {
           {orders.length === 0 ? (
             <p className="py-12 text-center text-muted-foreground">Καμία παραγγελία ακόμα.</p>
           ) : (
-            <ul className="space-y-4">
-              {orders.map((o) => (
-                <li key={o.id} className="rounded-sm border p-5">
-                  <div className="flex flex-wrap justify-between gap-2">
-                    <p className="font-bold">Παραγγελία {o.number}</p>
-                    <p className="text-sm text-muted-foreground">
-                      {o.created_at ? new Date(o.created_at).toLocaleString("el-GR") : "Νέα παραγγελία"}
+            <>
+              <p className="mb-3 text-xs text-muted-foreground">
+                Εμφανίζονται {orders.length} από {ordersTotal} παραγγελίες
+              </p>
+              <ul className="space-y-4">
+                {orders.map((o) => (
+                  <li key={o.id} className="rounded-sm border p-5">
+                    <div className="flex flex-wrap justify-between gap-2">
+                      <p className="font-bold">Παραγγελία {o.number}</p>
+                      <p className="text-sm text-muted-foreground">
+                        {o.created_at ? new Date(o.created_at).toLocaleString("el-GR") : "Νέα παραγγελία"}
+                      </p>
+                    </div>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      {(paymentOptions.find((p) => p.id === o.payment)?.label ?? o.payment)} · {o.name} ·{" "}
+                      {o.email} · {o.phone}
                     </p>
-                  </div>
-                  <p className="mt-1 text-sm text-muted-foreground">
-                    {(paymentOptions.find((p) => p.id === o.payment)?.label ?? o.payment)} · {o.name} ·{" "}
-                    {o.email} · {o.phone}
-                  </p>
-                  <p className="mt-1 text-sm text-muted-foreground">{o.address}</p>
-                  <OrderStatusSelect number={o.number} password={password} initial={(o.status ?? "pending") as OrderStatus} />
-                  <ul className="mt-3 space-y-1 text-sm">
-                    {(Array.isArray(o.items) ? o.items : []).map((i, idx) => (
-                      <li key={`${i.id}-${idx}`} className="flex justify-between">
-                        <span>
-                          {i.qty}× {i.brand} {i.name}
-                        </span>
-                        <span>{formatPrice(i.price * i.qty)}</span>
-                      </li>
-                    ))}
-                  </ul>
-                  <p className="mt-3 border-t pt-3 text-right font-bold">
-                    Σύνολο {formatPrice(o.total != null ? Number(o.total) : 0)}
-                  </p>
-                </li>
-              ))}
-            </ul>
+                    <p className="mt-1 text-sm text-muted-foreground">{o.address}</p>
+                    <OrderStatusSelect
+                      number={o.number}
+                      password={password}
+                      initial={(o.status ?? "pending") as OrderStatus}
+                      initialTracking={o.tracking_number ?? ""}
+                      initialCarrier={o.carrier ?? ""}
+                    />
+                    <ul className="mt-3 space-y-1 text-sm">
+                      {(Array.isArray(o.items) ? o.items : []).map((i, idx) => (
+                        <li key={`${i.id}-${idx}`} className="flex justify-between">
+                          <span>
+                            {i.qty}× {i.brand} {i.name}
+                          </span>
+                          <span>{formatPrice(i.price * i.qty)}</span>
+                        </li>
+                      ))}
+                    </ul>
+                    <p className="mt-3 border-t pt-3 text-right font-bold">
+                      Σύνολο {formatPrice(o.total != null ? Number(o.total) : 0)}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+              {ordersHasMore && (
+                <div className="mt-6 flex justify-center">
+                  <Button variant="outline" onClick={loadMoreOrders} disabled={loading}>
+                    {loading ? "Φόρτωση…" : "Περισσότερες παραγγελίες"}
+                  </Button>
+                </div>
+              )}
+            </>
           )}
         </>
       )}
@@ -297,41 +338,86 @@ function OrderStatusSelect({
   number,
   password,
   initial,
+  initialTracking,
+  initialCarrier,
 }: {
   number: string;
   password: string;
   initial: OrderStatus;
+  initialTracking: string;
+  initialCarrier: string;
 }) {
   const [status, setStatus] = useState<OrderStatus>(initial);
+  const [tracking, setTracking] = useState(initialTracking);
+  const [carrier, setCarrier] = useState(initialCarrier);
   const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function applyStatus(next: OrderStatus) {
+    const prev = status;
+    setStatus(next);
+    setSaving(true);
+    setError(null);
+    try {
+      await updateOrderStatus({
+        data: {
+          password,
+          number,
+          status: next,
+          // Στέλνονται μόνο όταν η νέα κατάσταση είναι "shipped" — αλλιώς δεν
+          // αγγίζουμε τα υπάρχοντα tracking_number/carrier στη βάση.
+          ...(next === "shipped"
+            ? { trackingNumber: tracking.trim(), carrier: carrier.trim() }
+            : {}),
+        },
+      });
+    } catch {
+      setStatus(prev); // revert αν αποτύχει
+      setError("Δεν ήταν δυνατή η ενημέρωση.");
+    } finally {
+      setSaving(false);
+    }
+  }
 
   return (
-    <div className="mt-3 flex items-center gap-2">
-      <select
-        value={status}
-        onChange={async (e) => {
-          const next = e.target.value as OrderStatus;
-          const prev = status;
-          setStatus(next);
-          setSaving(true);
-          try {
-            await updateOrderStatus({ data: { password, number, status: next } });
-          } catch {
-            setStatus(prev); // revert αν αποτύχει
-          } finally {
-            setSaving(false);
-          }
-        }}
-        aria-label={`Κατάσταση παραγγελίας ${number}`}
-        className="h-9 rounded-sm border border-input bg-background px-2 text-sm"
-      >
-        {ORDER_STATUSES.map((s) => (
-          <option key={s} value={s}>
-            {STATUS_LABELS[s]}
-          </option>
-        ))}
-      </select>
-      {saving && <span className="text-xs text-muted-foreground">Αποθήκευση…</span>}
+    <div className="mt-3 space-y-2">
+      <div className="flex items-center gap-2">
+        <select
+          value={status}
+          onChange={(e) => void applyStatus(e.target.value as OrderStatus)}
+          aria-label={`Κατάσταση παραγγελίας ${number}`}
+          className="h-9 rounded-sm border border-input bg-background px-2 text-sm"
+        >
+          {ORDER_STATUSES.map((s) => (
+            <option key={s} value={s}>
+              {STATUS_LABELS[s]}
+            </option>
+          ))}
+        </select>
+        {saving && <span className="text-xs text-muted-foreground">Αποθήκευση…</span>}
+        {error && <span className="text-xs text-destructive">{error}</span>}
+      </div>
+      {status === "shipped" && (
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            value={carrier}
+            onChange={(e) => setCarrier(e.target.value)}
+            placeholder="Εταιρεία μεταφοράς (π.χ. ELTA Courier)"
+            aria-label={`Εταιρεία μεταφοράς παραγγελίας ${number}`}
+            className="h-9 w-56 rounded-sm border border-input bg-background px-2 text-sm"
+          />
+          <input
+            value={tracking}
+            onChange={(e) => setTracking(e.target.value)}
+            placeholder="Αριθμός αποστολής (tracking)"
+            aria-label={`Αριθμός αποστολής παραγγελίας ${number}`}
+            className="h-9 w-56 rounded-sm border border-input bg-background px-2 text-sm"
+          />
+          <Button size="sm" variant="outline" onClick={() => void applyStatus("shipped")} disabled={saving}>
+            Αποθήκευση στοιχείων αποστολής
+          </Button>
+        </div>
+      )}
     </div>
   );
 }

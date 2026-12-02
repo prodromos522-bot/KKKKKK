@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { Mail, Phone, MapPin } from "lucide-react";
+import { Mail, Phone, MapPin, CheckCircle2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { submitContactForm } from "@/lib/contact.functions";
 
 export const Route = createFileRoute("/contact")({
   head: () => ({
@@ -17,9 +18,6 @@ export const Route = createFileRoute("/contact")({
   component: ContactPage,
 });
 
-// Προσωρινό: χωρίς backend ακόμα, η φόρμα ανοίγει το email client του χρήστη.
-// Όταν προστεθεί σύστημα tickets/support, αυτό το submit πρέπει να αντικατασταθεί
-// με πραγματικό API call.
 const CONTACT_EMAIL = "support@servera.example"; // TODO: αντικατάστησε με το πραγματικό email
 
 const field =
@@ -29,12 +27,25 @@ function ContactPage() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [message, setMessage] = useState("");
+  const [status, setStatus] = useState<"idle" | "sending" | "sent" | "error">("idle");
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  function handleSubmit(e: React.FormEvent) {
+  async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    const subject = encodeURIComponent(`Μήνυμα από ${name || "πελάτη"} μέσω SERVERA`);
-    const body = encodeURIComponent(`${message}\n\n— ${name} (${email})`);
-    window.location.href = `mailto:${CONTACT_EMAIL}?subject=${subject}&body=${body}`;
+    setStatus("sending");
+    setErrorMsg(null);
+    try {
+      await submitContactForm({ data: { name, email, message } });
+      setStatus("sent");
+      setName("");
+      setEmail("");
+      setMessage("");
+    } catch (err: unknown) {
+      setStatus("error");
+      setErrorMsg(
+        err instanceof Error ? err.message : "Κάτι πήγε στραβά. Δοκιμάστε ξανά σε λίγο.",
+      );
+    }
   }
 
   return (
@@ -69,48 +80,68 @@ function ContactPage() {
           </p>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label className="mb-1 block text-sm font-medium" htmlFor="contact-name">
-              Όνομα
-            </label>
-            <input
-              id="contact-name"
-              className={field}
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              required
-            />
+        {status === "sent" ? (
+          <div className="flex flex-col items-start gap-3 rounded-md border border-border bg-muted/30 p-6">
+            <CheckCircle2 className="size-8 text-foreground" />
+            <h2 className="text-lg font-semibold">Το μήνυμά σας στάλθηκε!</h2>
+            <p className="text-sm text-muted-foreground">
+              Ευχαριστούμε για την επικοινωνία. Θα σας απαντήσουμε σύντομα στο email που μας
+              αφήσατε.
+            </p>
+            <Button variant="outline" onClick={() => setStatus("idle")}>
+              Αποστολή νέου μηνύματος
+            </Button>
           </div>
-          <div>
-            <label className="mb-1 block text-sm font-medium" htmlFor="contact-email">
-              Email
-            </label>
-            <input
-              id="contact-email"
-              type="email"
-              className={field}
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              required
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-sm font-medium" htmlFor="contact-message">
-              Μήνυμα
-            </label>
-            <textarea
-              id="contact-message"
-              className={`${field} h-32 py-2`}
-              value={message}
-              onChange={(e) => setMessage(e.target.value)}
-              required
-            />
-          </div>
-          <Button type="submit" className="w-full">
-            Αποστολή μηνύματος
-          </Button>
-        </form>
+        ) : (
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div>
+              <label className="mb-1 block text-sm font-medium" htmlFor="contact-name">
+                Όνομα
+              </label>
+              <input
+                id="contact-name"
+                className={field}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                required
+                disabled={status === "sending"}
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-sm font-medium" htmlFor="contact-email">
+                Email
+              </label>
+              <input
+                id="contact-email"
+                type="email"
+                className={field}
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                required
+                disabled={status === "sending"}
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-sm font-medium" htmlFor="contact-message">
+                Μήνυμα
+              </label>
+              <textarea
+                id="contact-message"
+                className={`${field} h-32 py-2`}
+                value={message}
+                onChange={(e) => setMessage(e.target.value)}
+                required
+                disabled={status === "sending"}
+              />
+            </div>
+            {status === "error" && (
+              <p className="text-sm text-destructive">{errorMsg}</p>
+            )}
+            <Button type="submit" className="w-full" disabled={status === "sending"}>
+              {status === "sending" ? "Αποστολή..." : "Αποστολή μηνύματος"}
+            </Button>
+          </form>
+        )}
       </div>
     </div>
   );

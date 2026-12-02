@@ -1,6 +1,17 @@
+import { useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { Facebook, Instagram, Youtube } from "lucide-react";
+import { Facebook, Instagram, Youtube, CheckCircle2 } from "lucide-react";
 import { PaymentLogoStrip } from "./PaymentLogos";
+import { Button } from "@/components/ui/button";
+import { brands } from "@/lib/products";
+import { subscribeNewsletter } from "@/lib/newsletter.functions";
+
+// TODO: αντικατέστησε με τους πραγματικούς λογαριασμούς social media του καταστήματος.
+const SOCIAL_LINKS: { icon: typeof Facebook; label: string; href: string }[] = [
+  { icon: Facebook, label: "Facebook", href: "https://facebook.com/servera" },
+  { icon: Instagram, label: "Instagram", href: "https://instagram.com/servera" },
+  { icon: Youtube, label: "YouTube", href: "https://youtube.com/@servera" },
+];
 
 const columns: { title: string; links: { label: string; slug: string }[] }[] = [
   {
@@ -48,19 +59,24 @@ export function SiteFooter() {
             SERVERA
           </Link>
           <p className="mt-4 max-w-sm text-sm text-muted-foreground">
-            Το online κατάστημα ομορφιάς σας. Αρώματα, μακιγιάζ και περιποίηση από περισσότερα από
-            1.800 brands, με επιστροφή εντός 90 ημερών.
+            Το online κατάστημα ομορφιάς σας. Αρώματα, μακιγιάζ και περιποίηση από περισσότερα από{" "}
+            {brands.length} brands, με επιστροφή εντός 90 ημερών.
           </p>
           <div className="mt-5 flex gap-3">
-            {[Facebook, Instagram, Youtube].map((Icon, i) => (
-              <span
-                key={i}
-                className="grid size-9 place-items-center rounded-full border bg-background"
+            {SOCIAL_LINKS.map(({ icon: Icon, label, href }) => (
+              <a
+                key={label}
+                href={href}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={label}
+                className="grid size-9 place-items-center rounded-full border bg-background transition-colors hover:bg-muted"
               >
                 <Icon className="size-4" />
-              </span>
+              </a>
             ))}
           </div>
+          <NewsletterForm />
         </div>
         {columns.map((col) => (
           <div key={col.title}>
@@ -104,5 +120,53 @@ export function SiteFooter() {
         </div>
       </div>
     </footer>
+  );
+}
+
+function NewsletterForm() {
+  const [email, setEmail] = useState("");
+  const [status, setStatus] = useState<"idle" | "sending" | "sent" | "error">("idle");
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setStatus("sending");
+    try {
+      await subscribeNewsletter({ data: { email } });
+      setStatus("sent");
+      setEmail("");
+    } catch {
+      setStatus("error");
+    }
+  }
+
+  if (status === "sent") {
+    return (
+      <p className="mt-6 flex items-center gap-2 text-sm font-medium text-foreground">
+        <CheckCircle2 className="size-4" /> Εγγραφήκατε στο newsletter!
+      </p>
+    );
+  }
+
+  return (
+    <form onSubmit={handleSubmit} className="mt-6 max-w-sm">
+      <p className="mb-2 text-sm font-semibold">Εγγραφείτε στο newsletter</p>
+      <div className="flex gap-2">
+        <input
+          type="email"
+          required
+          placeholder="Το email σας"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          disabled={status === "sending"}
+          className="h-10 w-full rounded-sm border border-input bg-background px-3 text-sm outline-none focus:border-foreground"
+        />
+        <Button type="submit" variant="outline" disabled={status === "sending"}>
+          {status === "sending" ? "..." : "Εγγραφή"}
+        </Button>
+      </div>
+      {status === "error" && (
+        <p className="mt-2 text-xs text-destructive">Κάτι πήγε στραβά. Δοκιμάστε ξανά.</p>
+      )}
+    </form>
   );
 }
