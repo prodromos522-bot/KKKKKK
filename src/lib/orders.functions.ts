@@ -35,7 +35,7 @@ const orderInput = z.object({
   /** PayPal intent/order id — η πληρωμή γίνεται captured ξεχωριστά, εδώ. */
   paymentIntentId: z.string().max(64).optional(),
   /** Παρουσιάζεται μόνο όταν η πληρωμή ήδη captured (PayPal). */
-  captureId: z.string().max(64).optional(),
+  captureId: z.string().regex(/^[A-Z0-9]{8,32}$/).optional(),
   /** Μέθοδος αποστολής (standard | express) */
   shippingMethod: z.enum(["standard", "express"]).default("standard") as z.ZodType<ShippingMethod | undefined>,
   /** Supabase auth user id — μόνο αν ο πελάτης ήταν συνδεδεμένος. Guest checkout = χωρίς αυτό. */
@@ -79,7 +79,7 @@ export const saveOrderServer = createServerFn({ method: "POST" })
     const online = data.payment === "card" || data.payment === "paypal";
     if (online && data.paymentIntentId && !captureId) {
       const result = await paymentService.capturePayment(data.payment as PaymentMethod, data.paymentIntentId);
-      if (!result.ok || !result.transactionId) {
+      if (!result.ok || !result.transactionId || Math.round((result.amount ?? 0) * 100) !== Math.round(totals.total * 100)) {
         throw new ShopError({
           domain: "payment",
           code: ERROR_CODES.PAYMENT_PROVIDER_FAILED,
