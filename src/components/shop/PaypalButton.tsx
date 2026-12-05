@@ -50,7 +50,7 @@ export function PaypalButton({
   items: { id: string; qty: number }[];
   shippingMethod: "standard" | "express";
   validate: () => boolean;
-  onPaid: (orderId: string) => void;
+  onPaid: (orderId: string) => Promise<void>;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "error" | "failed">("loading");
@@ -76,7 +76,7 @@ export function PaypalButton({
             return orderId;
           },
           onApprove: async (data: { orderID: string }) => {
-            latest.current.onPaid(data.orderID);
+            await latest.current.onPaid(data.orderID);
           },
           onError: () => setStatus("failed"),
         });
