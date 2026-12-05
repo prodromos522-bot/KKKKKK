@@ -388,9 +388,7 @@ function CheckoutPage() {
             shippingMethod={shippingMethod}
             validate={() => formRef.current?.reportValidity() ?? false}
             onPaid={(captureId) => {
-              completeOrder(captureId).catch(() => {
-                // το error state έχει ήδη ενημερωθεί μέσα στο completeOrder/validateStockBeforeOrder
-              });
+              completeOrder(captureId).catch((err: unknown) => setError(userFacingMessage(err)));
             }}
           />
         ) : (
