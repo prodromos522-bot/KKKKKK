@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
-import { capturePaypalOrder, createPaypalOrder } from "@/lib/paypal.functions";
+import { createPaypalOrder } from "@/lib/paypal.functions";
 
 interface PaypalButtonsInstance {
   render: (el: HTMLElement) => Promise<void>;
