@@ -4,7 +4,6 @@ import { getProduct } from "./products";
 import { computeTotals, type PaymentMethod } from "./pricing";
 import { getSupabaseAdmin } from "./supabase.server";
 import { paymentService } from "./payment.service";
-import { paypal } from "./paypal.server";
 import { assertStockDb, decrementStockDb, lowStockIdsDb, LOW_STOCK_THRESHOLD } from "./inventory.store";
 import { ShopError, ERROR_CODES, logShopError, requireAdminPassword } from "./errors";
 import { assertTransition, ORDER_STATUSES, STATUS_AFTER_PAYMENT, STATUS_INITIAL, type OrderStatus } from "./order-status";
@@ -33,7 +32,7 @@ const orderInput = z.object({
     .min(1)
     .max(100),
   /** PayPal order id — ο server εκτελεί το capture αφού αποθηκεύσει pending order. */
-  paymentIntentId: z.string().regex(/^[A-Z0-9]{8,32}$/).optional(),
+  paymentIntentId: z.string().regex(/^[A-Za-z0-9_-]{8,64}$/).optional(),
   /** Μέθοδος αποστολής (standard | express) */
   shippingMethod: z.enum(["standard", "express"]).default("standard") as z.ZodType<ShippingMethod | undefined>,
   /** Supabase auth user id — μόνο αν ο πελάτης ήταν συνδεδεμένος. Guest checkout = χωρίς αυτό. */
