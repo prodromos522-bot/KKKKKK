@@ -28,6 +28,7 @@ export interface PaymentChargeResult {
   /** Provider transaction/capture id — αποθηκεύεται στην παραγγελία. */
   transactionId?: string;
   amount?: number;
+  currency?: string;
   /** Raw provider error (log only). */
   error?: unknown;
 }
@@ -114,7 +115,7 @@ const paypalProvider: PaymentProvider = {
       const res = await paypal<{
         status: string;
         purchase_units?: {
-          payments?: { captures?: { id: string; status: string; amount: { value: string } }[] };
+          payments?: { captures?: { id: string; status: string; amount: { value: string; currency_code: string } }[] };
         }[];
       }>(`/v2/checkout/orders/${intentId}/capture`, {
         method: "POST",
@@ -124,7 +125,7 @@ const paypalProvider: PaymentProvider = {
       if (res.status !== "COMPLETED" || !capture || capture.status !== "COMPLETED") {
         return { ok: false, error: `status=${res.status} capture=${capture?.status ?? "none"}` };
       }
-      return { ok: true, transactionId: capture.id, amount: Number(capture.amount.value) };
+      return { ok: true, transactionId: capture.id, amount: Number(capture.amount.value), currency: capture.amount.currency_code };
     } catch (err: unknown) {
       logShopError(err, { provider: "paypal", stage: "capturePayment" });
       return { ok: false, error: err };
