@@ -85,7 +85,7 @@ describe("saveOrderServer", () => {
     expect(result.captureId).toBe("cap-1");
 
     // capture κλήθηκε με τη μέθοδο και το intent
-    expect(paymentService.capturePayment).toHaveBeenCalledWith("paypal", "intent-123");
+    expect(paymentService.capturePayment).toHaveBeenCalledWith("paypal", "intent-123", 13.3);
     // Η παραγγελία και το payment attempt αποθηκεύονται πριν από το capture.
     expect(sb.builder.insert).toHaveBeenCalled();
     expect(decrementStockDb).toHaveBeenCalled();
