@@ -110,6 +110,27 @@ export const saveOrderServer = createServerFn({ method: "POST" })
     let captureId: string | null = null;
     let status: OrderStatus = STATUS_INITIAL;
     if (online) {
+      // Γράφουμε payment attempt ΠΡΙΝ το capture. Αν η σύνδεση χαθεί στη
+      // διάρκεια της χρέωσης, το PayPal order id μένει διαθέσιμο για συμφωνία.
+      const { error: attemptError } = await supabase.from("payments").insert({
+        order_number: data.number,
+        provider: "paypal",
+        provider_intent_id: data.paymentIntentId,
+        amount: totals.total,
+        currency: "EUR",
+        status: "created",
+      });
+      if (attemptError) {
+        logShopError(attemptError, { stage: "saveOrderServer.paymentAttempt", number: data.number });
+        throw new ShopError({
+          domain: "payment",
+          code: ERROR_CODES.PAYMENT_PROVIDER_FAILED,
+          message: "Δεν ήταν δυνατή η ασφαλής καταγραφή της πληρωμής. Δεν έγινε χρέωση.",
+          status: 500,
+          cause: attemptError,
+        });
+      }
+
       const result = await paymentService.capturePayment(data.payment as PaymentMethod, data.paymentIntentId!);
       if (
         !result.ok ||
@@ -120,29 +141,24 @@ export const saveOrderServer = createServerFn({ method: "POST" })
         logShopError(result.error ?? new Error("PayPal capture not verified"), {
           stage: "saveOrderServer.capture",
           number: data.number,
+          paymentIntentId: data.paymentIntentId,
         });
         throw new ShopError({
           domain: "payment",
           code: ERROR_CODES.PAYMENT_PROVIDER_FAILED,
-          message: "Η πληρωμή δεν επιβεβαιώθηκε. Η παραγγελία παραμένει σε εκκρεμότητα.",
+          message: "Η πληρωμή δεν επιβεβαιώθηκε. Η παραγγελία παραμένει σε εκκρεμότητα για έλεγχο.",
           status: 402,
         });
       }
       captureId = result.transactionId;
 
-      // Καταγραφή της χρέωσης για συμφωνία/ανάκτηση ακόμη κι αν αποτύχει
-      // το επόμενο update της παραγγελίας.
-      const { error: paymentError } = await supabase.from("payments").insert({
-        order_number: data.number,
-        provider: "paypal",
-        provider_intent_id: data.paymentIntentId,
-        provider_capture_id: captureId,
-        amount: totals.total,
-        currency: "EUR",
-        status: "captured",
-      });
-      if (paymentError) {
-        logShopError(paymentError, { stage: "saveOrderServer.paymentRecord", number: data.number, captureId });
+      const { error: paymentUpdateError } = await supabase
+        .from("payments")
+        .update({ provider_capture_id: captureId, status: "captured" })
+        .eq("order_number", data.number)
+        .eq("provider_intent_id", data.paymentIntentId);
+      if (paymentUpdateError) {
+        logShopError(paymentUpdateError, { stage: "saveOrderServer.paymentRecord", number: data.number, captureId });
       }
 
       const { error: paidUpdateError } = await supabase
