@@ -54,8 +54,8 @@ export const getProductDetail = createServerFn({ method: "GET" })
       supabase.from("product_reviews").select("id, reviewer_name, rating, title, body, verified_purchase, created_at")
         .eq("product_id", data.id).eq("status", "approved").order("created_at", { ascending: false }).limit(50),
       supabase.from("inventory").select("stock, reserved").eq("product_id", data.id).maybeSingle(),
-      supabase.from("products").select("id, brand, name, description, size_label, price, original_price, category_slugs")
-        .eq("active", true).neq("id", data.id).limit(24),
+      supabase.from("products").select("id, brand, name, description, size_label, price, original_price, category_slugs, product_images(image_url, storage_path, sort_order)")
+        .eq("active", true).neq("id", data.id).limit(40),
     ]);
 
     const images = (imageResult.data ?? [])
@@ -91,7 +91,10 @@ export const getProductDetail = createServerFn({ method: "GET" })
         id: item.id, brand: item.brand, name: item.name, desc: item.description ?? "",
         size: item.size_label ?? "", price: Number(item.price),
         oldPrice: item.original_price == null ? undefined : Number(item.original_price),
-        rating: 0, reviews: 0, image: "", categories: item.category_slugs ?? [],
+        rating: 0, reviews: 0,
+        image: ((item.product_images ?? []).sort((a: any, b: any) => a.sort_order - b.sort_order)[0]?.image_url
+          || (() => { const path = (item.product_images ?? []).sort((a: any, b: any) => a.sort_order - b.sort_order)[0]?.storage_path; return path ? supabase.storage.from("product-images").getPublicUrl(path).data.publicUrl : ""; })()),
+        categories: item.category_slugs ?? [],
       }));
 
     return {
