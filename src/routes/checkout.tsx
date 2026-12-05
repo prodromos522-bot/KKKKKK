@@ -98,13 +98,13 @@ function CheckoutPage() {
     }
   }
 
-  async function completeOrder(captureId?: string) {
+  async function completeOrder(paymentIntentId?: string) {
     const form = formRef.current;
     if (!form) return;
     setError(null);
     await validateStockBeforeOrder(); // τελευταίος έλεγχος απόθεματος πριν την παραγγελία
-    if (onlinePayment && !captureId) {
-      throw new Error("Η πληρωμή δεν έχει επιβεβαιωθεί από τον πάροχο.");
+    if (onlinePayment && !paymentIntentId) {
+      throw new Error("Δεν βρέθηκε η ταυτότητα της πληρωμής.");
     }
     const f = new FormData(form);
     const number = newOrderNumber();
@@ -123,7 +123,6 @@ function CheckoutPage() {
         qty: i.qty,
         price: i.product.price,
       })),
-      ...(captureId ? { paypalCaptureId: captureId } : {}),
     };
     await saveOrderServer({
       data: {
@@ -135,7 +134,7 @@ function CheckoutPage() {
         payment: order.payment,
         shippingMethod,
         items: items.map((i) => ({ id: i.product.id, qty: i.qty })),
-        ...(captureId ? { captureId } : {}),
+        ...(paymentIntentId ? { paymentIntentId } : {}),
         ...(userId ? { userId } : {}),
       },
     });
@@ -387,8 +386,8 @@ function CheckoutPage() {
             items={items.map((i) => ({ id: i.product.id, qty: i.qty }))}
             shippingMethod={shippingMethod}
             validate={() => formRef.current?.reportValidity() ?? false}
-            onPaid={(captureId) => {
-              completeOrder(captureId).catch((err: unknown) => setError(userFacingMessage(err)));
+            onPaid={(orderId) => {
+              completeOrder(orderId).catch((err: unknown) => setError(userFacingMessage(err)));
             }}
           />
         ) : (
