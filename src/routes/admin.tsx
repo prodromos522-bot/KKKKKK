@@ -380,9 +380,12 @@ function OrderStatusSelect({
             : {}),
         },
       });
-    } catch {
+    } catch (err: unknown) {
       setStatus(prev); // revert αν αποτύχει
-      setError("Δεν ήταν δυνατή η ενημέρωση.");
+      // Σημαντικό για refund: δείχνουμε το πραγματικό μήνυμα (π.χ. "Η επιστροφή
+      // χρημάτων απέτυχε στο PayPal") αντί για ένα γενικό "κάτι πήγε στραβά" —
+      // ο admin πρέπει να ξέρει ότι το χρήμα ΔΕΝ επιστράφηκε.
+      setError(userFacingMessage(err));
     } finally {
       setSaving(false);
     }

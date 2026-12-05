@@ -184,7 +184,7 @@ export const updateOrderStatus = createServerFn({ method: "POST" })
     // ώστε να μην μπορούν παράνομες αλλαγές (π.χ. pending → delivered).
     const { data: current, error: fetchError } = await supabase
       .from("orders")
-      .select("status")
+      .select("status, payment, paypal_capture_id, total, email")
       .eq("number", data.number)
       .single();
     if (fetchError || !current) {
@@ -199,8 +199,39 @@ export const updateOrderStatus = createServerFn({ method: "POST" })
     }
     // Ίδια κατάσταση με πριν (π.χ. διόρθωση tracking/carrier μετά από ήδη
     // "shipped") δεν είναι lifecycle μετάβαση — επιτρέπεται πάντα.
-    if (current.status !== data.status) {
+    const isNewTransition = current.status !== data.status;
+    if (isNewTransition) {
       assertTransition(current.status as OrderStatus, data.status);
+    }
+
+    // Πραγματική επιστροφή χρημάτων μέσω PayPal — πριν, το "refunded" ήταν
+    // απλώς αλλαγή κειμένου στο status, χωρίς να κινείται ποτέ πραγματικό
+    // χρήμα. Μόνο για online πληρωμές (card/paypal — και τα δύο δρομολογούνται
+    // μέσω PayPal, βλ. payment.service.ts) με πραγματικό capture id. Η
+    // τραπεζική κατάθεση (bank) είναι offline — η επιστροφή γίνεται χειροκίνητα
+    // από τον ιδιοκτήτη, οπότε απλώς ενημερώνουμε το status.
+    if (isNewTransition && data.status === "refunded") {
+      const online = current.payment === "card" || current.payment === "paypal";
+      if (online && current.paypal_capture_id) {
+        const result = await paymentService.refundPayment(
+          current.payment as PaymentMethod,
+          current.paypal_capture_id,
+          Number(current.total),
+        );
+        if (!result.ok) {
+          logShopError(new Error("PayPal refund failed"), {
+            stage: "updateOrderStatus.refund",
+            number: data.number,
+            providerError: result.error,
+          });
+          throw new ShopError({
+            domain: "payment",
+            code: ERROR_CODES.PAYMENT_PROVIDER_FAILED,
+            message: "Η επιστροφή χρημάτων απέτυχε στο PayPal. Η κατάσταση της παραγγελίας ΔΕΝ άλλαξε.",
+            status: 502,
+          });
+        }
+      }
     }
 
     const update: Record<string, unknown> = { status: data.status };
@@ -233,6 +264,18 @@ export const updateOrderStatus = createServerFn({ method: "POST" })
           trackingNumber: order.tracking_number,
           carrier: order.carrier,
         });
+      }
+    }
+
+    // Email επιβεβαίωσης επιστροφής χρημάτων στον πελάτη.
+    if (isNewTransition && data.status === "refunded") {
+      try {
+        await sendNotification("refund-confirmation", current.email, {
+          orderNumber: data.number,
+          amount: Number(current.total),
+        });
+      } catch (err) {
+        logShopError(err, { stage: "updateOrderStatus.refundConfirmation", number: data.number });
       }
     }
 

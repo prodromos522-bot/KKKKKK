@@ -18,6 +18,7 @@ export type NotificationKind =
   | "password-reset"
   | "low-stock"
   | "contact-message"
+  | "refund-confirmation"
   | "admin";
 
 export interface NotificationInput {
@@ -95,6 +96,17 @@ function renderEmail(kind: NotificationKind, payload: Record<string, unknown>): 
           <p>Προϊόν: <strong>${payload.productId}</strong></p>
           <p>Καθέκτο: <strong>${payload.threshold}</strong></p>
           <p>Παραγγελία: <strong>${payload.orderNumber}</strong></p>
+        </div>`,
+      };
+    }
+    case "refund-confirmation": {
+      return {
+        subject: "Επιστροφή χρημάτων — SERVERA",
+        html: `<div style="${baseStyles}">
+          <h1>Η παραγγελία σας επιστράφηκε</h1>
+          <p>Αριθμός παραγγελίας: <strong>${payload["orderNumber"]}</strong></p>
+          <p>Ποσό επιστροφής: <strong>${Number(payload["amount"]).toFixed(2)} €</strong></p>
+          <p>Αν η πληρωμή ήταν online, το ποσό θα εμφανιστεί στον λογαριασμό σας εντός λίγων ημερών.</p>
         </div>`,
       };
     }

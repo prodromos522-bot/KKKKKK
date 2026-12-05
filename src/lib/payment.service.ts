@@ -40,6 +40,8 @@ export interface PaymentProvider {
   createPayment(args: { lines: CartLine[]; method: PaymentMethod }): Promise<{ intentId: string; amount: number }>;
   /** Ολοκληρώνει/καταχωρεί την πληρωμή (capture). */
   capturePayment(args: { intentId: string }): Promise<PaymentChargeResult>;
+  /** Επιστροφή χρημάτων για ήδη captured πληρωμή. */
+  refundPayment(args: { captureId: string; amount: number }): Promise<PaymentChargeResult>;
 }
 
 /** Υπολογίζει το σωστό ποσό από τον κατάλογο — ποτέ από τον browser. */
@@ -128,6 +130,29 @@ const paypalProvider: PaymentProvider = {
       return { ok: false, error: err };
     }
   },
+
+  async refundPayment({ captureId, amount }) {
+    try {
+      const res = await paypal<{ id: string; status: string }>(
+        `/v2/payments/captures/${captureId}/refund`,
+        {
+          method: "POST",
+          headers: { "PayPal-Request-Id": `refund-${captureId}` },
+          body: JSON.stringify({ amount: { currency_code: "EUR", value: amount.toFixed(2) } }),
+        },
+      );
+      // PayPal refund status: COMPLETED | PENDING — και τα δύο σημαίνουν ότι
+      // το αίτημα επιστροφής έγινε δεκτό (PENDING συνήθως για τράπεζες που
+      // αργούν λίγες ημέρες να το ολοκληρώσουν).
+      if (res.status !== "COMPLETED" && res.status !== "PENDING") {
+        return { ok: false, error: `refund status=${res.status}` };
+      }
+      return { ok: true, transactionId: res.id, amount };
+    } catch (err: unknown) {
+      logShopError(err, { provider: "paypal", stage: "refundPayment" });
+      return { ok: false, error: err };
+    }
+  },
 };
 
 const providers: Record<string, PaymentProvider> = { paypal: paypalProvider };
@@ -162,5 +187,17 @@ export const paymentService = {
       });
     }
     return provider.capturePayment({ intentId });
+  },
+  async refundPayment(method: PaymentMethod, captureId: string, amount: number) {
+    const provider = getProviderForMethod(method);
+    if (!provider) {
+      throw new ShopError({
+        domain: "payment",
+        code: ERROR_CODES.PAYMENT_NOT_CONFIGURED,
+        message: "Ο τρόπος πληρωμής δεν είναι διαθέσιμος.",
+        status: 400,
+      });
+    }
+    return provider.refundPayment({ captureId, amount });
   },
 };
