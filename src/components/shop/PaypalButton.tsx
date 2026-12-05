@@ -42,11 +42,13 @@ function loadSdk(): Promise<PaypalNamespace> {
 export function PaypalButton({
   funding,
   items,
+  shippingMethod,
   validate,
   onPaid,
 }: {
   funding: "paypal" | "card";
   items: { id: string; qty: number }[];
+  shippingMethod: "standard" | "express";
   validate: () => boolean;
   onPaid: (captureId: string) => void;
 }) {
@@ -55,8 +57,8 @@ export function PaypalButton({
   const createOrder = useServerFn(createPaypalOrder);
   const captureOrder = useServerFn(capturePaypalOrder);
   // Keep latest values without re-rendering the PayPal buttons.
-  const latest = useRef({ items, validate, onPaid });
-  latest.current = { items, validate, onPaid };
+  const latest = useRef({ items, shippingMethod, validate, onPaid });
+  latest.current = { items, shippingMethod, validate, onPaid };
 
   useEffect(() => {
     let buttons: PaypalButtonsInstance | null = null;
@@ -71,11 +73,11 @@ export function PaypalButton({
           onClick: (_: unknown, actions: { resolve: () => unknown; reject: () => unknown }) =>
             latest.current.validate() ? actions.resolve() : actions.reject(),
           createOrder: async () => {
-            const { orderId } = await createOrder({ data: { items: latest.current.items } });
+            const { orderId } = await createOrder({ data: { items: latest.current.items, shippingMethod: latest.current.shippingMethod } });
             return orderId;
           },
           onApprove: async (data: { orderID: string }) => {
-            const res = await captureOrder({ data: { orderId: data.orderID } });
+            const res = await captureOrder({ data: { orderId: data.orderID, items: latest.current.items, shippingMethod: latest.current.shippingMethod } });
             if (res.ok) latest.current.onPaid(res.captureId);
             else setStatus("failed");
           },
