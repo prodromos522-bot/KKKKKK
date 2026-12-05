@@ -38,6 +38,16 @@ create index if not exists product_images_product_order_idx
   on public.product_images(product_id, sort_order);
 
 -- Keep the existing variants table compatible with the new detail page.
+create table if not exists public.product_variants (
+  id uuid primary key default gen_random_uuid(),
+  product_id text not null references public.products(id) on delete cascade,
+  name text not null,
+  sku text unique not null,
+  price numeric(10,2),
+  stock int not null default 0,
+  created_at timestamptz not null default now()
+);
+
 alter table public.product_variants add column if not exists active boolean not null default true;
 alter table public.product_variants add column if not exists sort_order integer not null default 0;
 
@@ -59,6 +69,7 @@ create index if not exists product_reviews_product_status_idx
 alter table public.products enable row level security;
 alter table public.product_images enable row level security;
 alter table public.product_reviews enable row level security;
+alter table public.product_variants enable row level security;
 
 -- Public product-image bucket. Uploads and mutations are performed server-side
 -- with the Supabase service-role key; public clients only read published images.
