@@ -9,6 +9,7 @@ import { formatPrice } from "@/lib/pricing";
 import { ORDER_STATUSES, STATUS_LABELS, type OrderStatus } from "@/lib/order-status";
 import type { InventoryItem } from "@/lib/inventory.functions";
 import { cn } from "@/lib/utils";
+import { userFacingMessage } from "@/lib/errors";
 
 export const Route = createFileRoute("/admin")({
   head: () => ({
@@ -76,8 +77,16 @@ function AdminPage() {
       setOrdersHasMore(result.hasMore);
       setOrdersTotal(result.total);
       setTab("orders");
-    } catch {
-      setError("Λάθος κωδικός ή δεν είναι ρυθμισμένο το ADMIN_PASSWORD.");
+    } catch (err: unknown) {
+      // Για rate-limit/lockout δείχνουμε το συγκεκριμένο μήνυμα (πόσα δευτερόλεπτα
+      // να περιμένει) — για οτιδήποτε άλλο (λάθος κωδικός, άγνωστο σφάλμα) το
+      // γενικό μήνυμα, χωρίς να εκθέτουμε internals.
+      const msg = userFacingMessage(err);
+      setError(
+        msg === "Unauthorized" || msg.startsWith("Κάτι πήγε στραβά")
+          ? "Λάθος κωδικός ή δεν είναι ρυθμισμένο το ADMIN_PASSWORD."
+          : msg,
+      );
     } finally {
       setLoading(false);
     }
