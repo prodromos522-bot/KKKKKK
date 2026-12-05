@@ -43,34 +43,3 @@ export const createPaypalOrder = createServerFn({ method: "POST" })
     });
     return { orderId: order.id };
   });
-
-export const capturePaypalOrder = createServerFn({ method: "POST" })
-  .inputValidator((d) => z.object({ orderId: z.string().regex(/^[A-Z0-9]{8,32}$/), ...cartSchema.shape }).parse(d))
-  .handler(async ({ data }) => {
-    const lines = data.items.map((i) => {
-      const p = getProduct(i.id);
-      if (!p) throw new Error("Unknown product");
-      return { price: p.price, qty: i.qty };
-    });
-    const expected = computeTotals(lines, "paypal", data.shippingMethod as ShippingMethod).total;
-    const res = await paypal<{
-      status: string;
-      purchase_units?: {
-        payments?: { captures?: { id: string; status: string; amount: { currency_code: string; value: string } }[] };
-      }[];
-    }>(`/v2/checkout/orders/${data.orderId}/capture`, {
-      method: "POST",
-      headers: { "PayPal-Request-Id": `capture-${data.orderId}` },
-    });
-    const capture = res.purchase_units?.[0]?.payments?.captures?.[0];
-    const paidAmount = Number(capture?.amount.value);
-    if (
-      res.status !== "COMPLETED" ||
-      !capture ||
-      capture.status !== "COMPLETED" ||
-      capture.amount.currency_code !== "EUR" ||
-      !Number.isFinite(paidAmount) ||
-      Math.round(paidAmount * 100) !== Math.round(expected * 100)
-    ) return { ok: false as const };
-    return { ok: true as const, captureId: capture.id, amount: paidAmount };
-  });
