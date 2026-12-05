@@ -29,7 +29,7 @@ const VALID_INPUT = {
   phone: "2100000000",
   address: "Οδος 1, Αθήνα",
   payment: "paypal",
-  items: [{ id: "p1", qty: 2 }],
+  items: [{ id: "parodontax-classic", qty: 2 }],
   paymentIntentId: "intent-123",
   shippingMethod: "standard",
 };
@@ -75,7 +75,7 @@ describe("saveOrderServer", () => {
     vi.mocked(paymentService.capturePayment).mockResolvedValue({
       ok: true,
       transactionId: "cap-1",
-      amount: 42,
+      amount: 13.3,
       currency: "EUR",
     });
     vi.mocked(lowStockIdsDb).mockResolvedValue([]);
@@ -124,7 +124,7 @@ describe("saveOrderServer", () => {
     vi.mocked(paymentService.capturePayment).mockResolvedValue({
       ok: true,
       transactionId: "cap-2",
-      amount: 42,
+      amount: 13.3,
       currency: "EUR",
     });
 
@@ -155,7 +155,7 @@ describe("saveOrderServer", () => {
   it("λήπτης low-stock ειδοποίησης καλείται για κάθε id", async () => {
     const sb = makeSupabase();
     vi.mocked(getSupabaseAdmin).mockReturnValue(sb as never);
-    vi.mocked(paymentService.capturePayment).mockResolvedValue({ ok: true, transactionId: "cap-3", amount: 42, currency: "EUR" });
+    vi.mocked(paymentService.capturePayment).mockResolvedValue({ ok: true, transactionId: "cap-3", amount: 13.3, currency: "EUR" });
     vi.mocked(lowStockIdsDb).mockResolvedValue(["a", "b"]);
 
     await callSaveOrder(VALID_INPUT);
@@ -167,7 +167,7 @@ describe("saveOrderServer", () => {
   it("αποτυχία notification δεν αποτυγχαίνει την παραγγελία", async () => {
     const sb = makeSupabase();
     vi.mocked(getSupabaseAdmin).mockReturnValue(sb as never);
-    vi.mocked(paymentService.capturePayment).mockResolvedValue({ ok: true, transactionId: "cap-4", amount: 42, currency: "EUR" });
+    vi.mocked(paymentService.capturePayment).mockResolvedValue({ ok: true, transactionId: "cap-4", amount: 13.3, currency: "EUR" });
     vi.mocked(sendNotification).mockRejectedValue(new Error("smtp down"));
 
     const result = (await callSaveOrder(VALID_INPUT)) as { ok: boolean };
