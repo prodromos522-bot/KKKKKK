@@ -32,8 +32,6 @@ const orderInput = z.object({
     .array(z.object({ id: z.string().min(1).max(100), qty: z.number().int().min(1).max(99) }))
     .min(1)
     .max(100),
-  /** PayPal intent/order id — η πληρωμή γίνεται captured ξεχωριστά, εδώ. */
-  paymentIntentId: z.string().max(64).optional(),
   /** PayPal order id — ο server εκτελεί το capture αφού αποθηκεύσει pending order. */
   paymentIntentId: z.string().regex(/^[A-Z0-9]{8,32}$/).optional(),
   /** Μέθοδος αποστολής (standard | express) */
