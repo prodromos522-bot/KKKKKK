@@ -103,6 +103,9 @@ function CheckoutPage() {
     if (!form) return;
     setError(null);
     await validateStockBeforeOrder(); // τελευταίος έλεγχος απόθεματος πριν την παραγγελία
+    if (onlinePayment && !captureId) {
+      throw new Error("Η πληρωμή δεν έχει επιβεβαιωθεί από τον πάροχο.");
+    }
     const f = new FormData(form);
     const number = newOrderNumber();
     const order: Order = {
@@ -122,17 +125,7 @@ function CheckoutPage() {
       })),
       ...(captureId ? { paypalCaptureId: captureId } : {}),
     };
-    saveOrder(order);
-    setDone({ number, email: order.email, total: order.total });
-    clear();
-    window.scrollTo({ top: 0 });
-
-    // Persist centrally too (Supabase), so the order isn't only in this
-    // visitor's own browser. The payment itself is already done by this
-    // point (captured by PayPal, or "pay on delivery/at the bank" for the
-    // other methods), so a failure here must not block the confirmation
-    // screen — it's logged for us to notice, not shown to the customer.
-    saveOrderServer({
+    await saveOrderServer({
       data: {
         number: order.number,
         name: order.name,
@@ -142,13 +135,14 @@ function CheckoutPage() {
         payment: order.payment,
         shippingMethod,
         items: items.map((i) => ({ id: i.product.id, qty: i.qty })),
-        ...(captureId ? { paypalCaptureId: captureId } : {}),
+        ...(captureId ? { captureId } : {}),
         ...(userId ? { userId } : {}),
       },
-    }).catch((err: unknown) => {
-      setError(userFacingMessage(err));
-      console.error("Order", order.number, "was not saved to the backend:", err);
     });
+    saveOrder(order);
+    setDone({ number, email: order.email, total: order.total });
+    clear();
+    window.scrollTo({ top: 0 });
   }
 
   if (done) {
@@ -391,6 +385,7 @@ function CheckoutPage() {
             key={payment}
             funding={payment === "card" ? "card" : "paypal"}
             items={items.map((i) => ({ id: i.product.id, qty: i.qty }))}
+            shippingMethod={shippingMethod}
             validate={() => formRef.current?.reportValidity() ?? false}
             onPaid={(captureId) => {
               completeOrder(captureId).catch(() => {
