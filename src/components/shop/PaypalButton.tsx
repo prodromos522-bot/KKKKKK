@@ -50,12 +50,11 @@ export function PaypalButton({
   items: { id: string; qty: number }[];
   shippingMethod: "standard" | "express";
   validate: () => boolean;
-  onPaid: (captureId: string) => void;
+  onPaid: (orderId: string) => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "error" | "failed">("loading");
   const createOrder = useServerFn(createPaypalOrder);
-  const captureOrder = useServerFn(capturePaypalOrder);
   // Keep latest values without re-rendering the PayPal buttons.
   const latest = useRef({ items, shippingMethod, validate, onPaid });
   latest.current = { items, shippingMethod, validate, onPaid };
@@ -77,9 +76,7 @@ export function PaypalButton({
             return orderId;
           },
           onApprove: async (data: { orderID: string }) => {
-            const res = await captureOrder({ data: { orderId: data.orderID, items: latest.current.items, shippingMethod: latest.current.shippingMethod } });
-            if (res.ok) latest.current.onPaid(res.captureId);
-            else setStatus("failed");
+            latest.current.onPaid(data.orderID);
           },
           onError: () => setStatus("failed"),
         });
@@ -95,7 +92,7 @@ export function PaypalButton({
       cancelled = true;
       buttons?.close().catch(() => {});
     };
-  }, [funding, createOrder, captureOrder]);
+  }, [funding, createOrder]);
 
   return (
     <div>
