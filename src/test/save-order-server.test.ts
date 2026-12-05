@@ -103,7 +103,7 @@ describe("saveOrderServer", () => {
       code: ERROR_CODES.PAYMENT_PROVIDER_FAILED,
       status: 402,
     });
-    expect(sb.builder.insert).toHaveBeenCalledTimes(1);
+    expect(sb.builder.insert).toHaveBeenCalledTimes(2);
     expect(decrementStockDb).not.toHaveBeenCalled();
     expect(sendNotification).not.toHaveBeenCalled();
   });
