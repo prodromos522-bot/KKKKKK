@@ -4,6 +4,7 @@ import { getProduct } from "./products";
 import { computeTotals, type PaymentMethod } from "./pricing";
 import { getSupabaseAdmin } from "./supabase.server";
 import { paymentService } from "./payment.service";
+import { paypal } from "./paypal.server";
 import { assertStockDb, decrementStockDb, lowStockIdsDb, LOW_STOCK_THRESHOLD } from "./inventory.store";
 import { ShopError, ERROR_CODES, logShopError, requireAdminPassword } from "./errors";
 import { assertTransition, ORDER_STATUSES, STATUS_AFTER_PAYMENT, STATUS_INITIAL, type OrderStatus } from "./order-status";
@@ -13,10 +14,6 @@ import { sendNotification, type NotificationKind } from "./notification.service"
 const PAYMENT_METHODS = [
   "card",
   "paypal",
-  "applepay",
-  "googlepay",
-  "klarna",
-  "iris",
   "bank",
 ] as const;
 
@@ -101,6 +98,35 @@ export const saveOrderServer = createServerFn({ method: "POST" })
         });
       } catch (err) {
         logShopError(err, { stage: "saveOrderServer.paymentConfirmation", number: data.number });
+      }
+    }
+
+    if (online && !captureId) {
+      throw new ShopError({
+        domain: "payment",
+        code: ERROR_CODES.PAYMENT_PROVIDER_FAILED,
+        message: "Η παραγγελία δεν μπορεί να καταχωριστεί χωρίς επιβεβαιωμένη πληρωμή.",
+        status: 402,
+      });
+    }
+
+    if (online && captureId) {
+      const verified = await paypal<{
+        status: string;
+        amount: { value: string; currency_code: string };
+      }>(`/v2/payments/captures/${captureId}`);
+      if (
+        verified.status !== "COMPLETED" ||
+        verified.amount.currency_code !== "EUR" ||
+        !Number.isFinite(Number(verified.amount.value)) ||
+        Math.round(Number(verified.amount.value) * 100) !== Math.round(totals.total * 100)
+      ) {
+        throw new ShopError({
+          domain: "payment",
+          code: ERROR_CODES.PAYMENT_PROVIDER_FAILED,
+          message: "Η πληρωμή δεν επιβεβαιώθηκε ή το ποσό δεν συμφωνεί με την παραγγελία.",
+          status: 402,
+        });
       }
     }
 
