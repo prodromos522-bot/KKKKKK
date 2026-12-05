@@ -131,7 +131,7 @@ export const saveOrderServer = createServerFn({ method: "POST" })
         });
       }
 
-      const result = await paymentService.capturePayment(data.payment as PaymentMethod, data.paymentIntentId!);
+      const result = await paymentService.capturePayment(data.payment as PaymentMethod, data.paymentIntentId!, totals.total);
       if (
         !result.ok ||
         !result.transactionId ||
