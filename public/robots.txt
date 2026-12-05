@@ -12,3 +12,11 @@ Allow: /
 
 User-agent: *
 Allow: /
+Disallow: /admin
+Disallow: /account
+Disallow: /checkout
+Disallow: /reset-password
+
+# TODO: αντικατέστησε με το πραγματικό domain μόλις γίνει deploy (αυτό το
+# αρχείο είναι στατικό, δεν μπορεί να υπολογίσει μόνο του το domain).
+Sitemap: https://servera.example/sitemap.xml

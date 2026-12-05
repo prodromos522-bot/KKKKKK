@@ -54,8 +54,33 @@ function ProductPage() {
   const related = products
     .filter((x) => x.id !== p.id && x.categories.some((c) => p.categories.includes(c)))
     .slice(0, 10);
+  const jsonLd = {
+    "@context": "https://schema.org",
+    "@type": "Product",
+    name: `${p.brand} ${p.name}`,
+    description: `${p.desc} (${p.size})`,
+    sku: p.id,
+    brand: { "@type": "Brand", name: p.brand },
+    image: p.image,
+    aggregateRating:
+      p.reviews > 0
+        ? { "@type": "AggregateRating", ratingValue: p.rating, reviewCount: p.reviews }
+        : undefined,
+    offers: {
+      "@type": "Offer",
+      priceCurrency: "EUR",
+      price: p.price.toFixed(2),
+      availability: "https://schema.org/InStock",
+    },
+  };
   return (
     <>
+      {/* JSON-LD structured data (Google Rich Results — Product/Offer) */}
+      <script
+        type="application/ld+json"
+        // eslint-disable-next-line react/no-danger -- στατικό, server-generated JSON, όχι user input
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+      />
       <div className="mx-auto grid max-w-7xl gap-10 px-4 py-8 md:grid-cols-2">
         <div className="relative aspect-square rounded-sm border bg-card">
           <img

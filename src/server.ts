@@ -2,6 +2,7 @@ import "./lib/error-capture";
 
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
+import { buildSitemapXml } from "./lib/sitemap";
 
 type ServerEntry = {
   fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
@@ -47,9 +48,24 @@ function isH3SwallowedErrorBody(body: string): boolean {
 // Hosting compresses every response at the edge. Never compress a body (gzip, brotli,
 // CompressionStream) or set content-encoding here or in a server route: the body gets encoded
 // twice and renders garbled.
+// sitemap.xml δεν είναι file-based route του TanStack Router (θα γινόταν HTML
+// σελίδα μέσα από το root route, λάθος content-type για crawlers) —
+// σερβίρεται εδώ, πριν από τον κανονικό SSR handler.
+function handleSeoFile(request: Request): Response | null {
+  const url = new URL(request.url);
+  if (url.pathname === "/sitemap.xml") {
+    return new Response(buildSitemapXml(url.origin), {
+      headers: { "content-type": "application/xml; charset=utf-8" },
+    });
+  }
+  return null;
+}
+
 export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
     try {
+      const seoResponse = handleSeoFile(request);
+      if (seoResponse) return seoResponse;
       const handler = await getServerEntry();
       const response = await handler.fetch(request, env, ctx);
       return await normalizeCatastrophicSsrResponse(response);
