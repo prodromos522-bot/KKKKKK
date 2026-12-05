@@ -34,8 +34,8 @@ const orderInput = z.object({
     .max(100),
   /** PayPal intent/order id — η πληρωμή γίνεται captured ξεχωριστά, εδώ. */
   paymentIntentId: z.string().max(64).optional(),
-  /** Παρουσιάζεται μόνο όταν η πληρωμή ήδη captured (PayPal). */
-  captureId: z.string().regex(/^[A-Z0-9]{8,32}$/).optional(),
+  /** PayPal order id — ο server εκτελεί το capture αφού αποθηκεύσει pending order. */
+  paymentIntentId: z.string().regex(/^[A-Z0-9]{8,32}$/).optional(),
   /** Μέθοδος αποστολής (standard | express) */
   shippingMethod: z.enum(["standard", "express"]).default("standard") as z.ZodType<ShippingMethod | undefined>,
   /** Supabase auth user id — μόνο αν ο πελάτης ήταν συνδεδεμένος. Guest checkout = χωρίς αυτό. */
@@ -74,66 +74,18 @@ export const saveOrderServer = createServerFn({ method: "POST" })
       data.shippingMethod,
     );
 
-    // 3. Πληρωμή — online methods capture εδώ, server-side.
-    let captureId = data.captureId;
+    // Αποθηκεύουμε πρώτα την παραγγελία ως pending, πριν από οποιαδήποτε χρέωση.
     const online = data.payment === "card" || data.payment === "paypal";
-    if (online && data.paymentIntentId && !captureId) {
-      const result = await paymentService.capturePayment(data.payment as PaymentMethod, data.paymentIntentId);
-      if (!result.ok || !result.transactionId || Math.round((result.amount ?? 0) * 100) !== Math.round(totals.total * 100)) {
-        throw new ShopError({
-          domain: "payment",
-          code: ERROR_CODES.PAYMENT_PROVIDER_FAILED,
-          message: "Η πληρωμή δεν ολοκληρώθηκε. Δεν έγινε χρέωση.",
-          status: 402,
-        });
-      }
-      captureId = result.transactionId;
-      // Email επιβεβαίωσης πληρωμής στον πελάτη. Συνεχίζουμε ακόμα κι αν
-      // αποτύχει — η χρέωση έγινε ήδη, δεν πρέπει να χαθεί η παραγγελία.
-      try {
-        await sendNotification("payment-confirmation", data.email, {
-          orderNumber: data.number,
-          amount: result.amount ?? totals.total,
-          transactionId: captureId,
-        });
-      } catch (err) {
-        logShopError(err, { stage: "saveOrderServer.paymentConfirmation", number: data.number });
-      }
-    }
-
-    if (online && !captureId) {
+    if (online && !data.paymentIntentId) {
       throw new ShopError({
         domain: "payment",
         code: ERROR_CODES.PAYMENT_PROVIDER_FAILED,
-        message: "Η παραγγελία δεν μπορεί να καταχωριστεί χωρίς επιβεβαιωμένη πληρωμή.",
+        message: "Δεν υπάρχει έγκυρη συνεδρία πληρωμής.",
         status: 402,
       });
     }
-
-    if (online && captureId) {
-      const verified = await paypal<{
-        status: string;
-        amount: { value: string; currency_code: string };
-      }>(`/v2/payments/captures/${captureId}`);
-      if (
-        verified.status !== "COMPLETED" ||
-        verified.amount.currency_code !== "EUR" ||
-        !Number.isFinite(Number(verified.amount.value)) ||
-        Math.round(Number(verified.amount.value) * 100) !== Math.round(totals.total * 100)
-      ) {
-        throw new ShopError({
-          domain: "payment",
-          code: ERROR_CODES.PAYMENT_PROVIDER_FAILED,
-          message: "Η πληρωμή δεν επιβεβαιώθηκε ή το ποσό δεν συμφωνεί με την παραγγελία.",
-          status: 402,
-        });
-      }
-    }
-
-    const status: OrderStatus = online ? STATUS_AFTER_PAYMENT : STATUS_INITIAL;
-
     const supabase = getSupabaseAdmin();
-    const { error } = await supabase.from("orders").insert({
+    const { error: insertError } = await supabase.from("orders").insert({
       number: data.number,
       name: data.name,
       email: data.email,
@@ -143,19 +95,84 @@ export const saveOrderServer = createServerFn({ method: "POST" })
       shipping_method: data.shippingMethod,
       total: totals.total,
       items,
-      paypal_capture_id: captureId ?? null,
-      status,
+      paypal_capture_id: null,
+      status: STATUS_INITIAL,
       user_id: data.userId ?? null,
     });
-    if (error) {
-      logShopError(error, { stage: "saveOrderServer.insert", number: data.number });
+    if (insertError) {
+      logShopError(insertError, { stage: "saveOrderServer.insertPending", number: data.number });
       throw new ShopError({
         domain: "order",
         code: ERROR_CODES.ORDER_SAVE_FAILED,
-        message: "Δεν ήταν δυνατή η αποθήκευση της παραγγελίας.",
+        message: "Δεν ήταν δυνατή η αρχική αποθήκευση της παραγγελίας.",
         status: 500,
-        cause: error,
+        cause: insertError,
       });
+    }
+
+    let captureId: string | null = null;
+    let status: OrderStatus = STATUS_INITIAL;
+    if (online) {
+      const result = await paymentService.capturePayment(data.payment as PaymentMethod, data.paymentIntentId!);
+      if (
+        !result.ok ||
+        !result.transactionId ||
+        Math.round((result.amount ?? 0) * 100) !== Math.round(totals.total * 100) ||
+        result.currency !== "EUR"
+      ) {
+        logShopError(result.error ?? new Error("PayPal capture not verified"), {
+          stage: "saveOrderServer.capture",
+          number: data.number,
+        });
+        throw new ShopError({
+          domain: "payment",
+          code: ERROR_CODES.PAYMENT_PROVIDER_FAILED,
+          message: "Η πληρωμή δεν επιβεβαιώθηκε. Η παραγγελία παραμένει σε εκκρεμότητα.",
+          status: 402,
+        });
+      }
+      captureId = result.transactionId;
+
+      // Καταγραφή της χρέωσης για συμφωνία/ανάκτηση ακόμη κι αν αποτύχει
+      // το επόμενο update της παραγγελίας.
+      const { error: paymentError } = await supabase.from("payments").insert({
+        order_number: data.number,
+        provider: "paypal",
+        provider_intent_id: data.paymentIntentId,
+        provider_capture_id: captureId,
+        amount: totals.total,
+        currency: "EUR",
+        status: "captured",
+      });
+      if (paymentError) {
+        logShopError(paymentError, { stage: "saveOrderServer.paymentRecord", number: data.number, captureId });
+      }
+
+      const { error: paidUpdateError } = await supabase
+        .from("orders")
+        .update({ status: STATUS_AFTER_PAYMENT, paypal_capture_id: captureId })
+        .eq("number", data.number);
+      if (paidUpdateError) {
+        logShopError(paidUpdateError, { stage: "saveOrderServer.markPaid", number: data.number, captureId });
+        throw new ShopError({
+          domain: "order",
+          code: ERROR_CODES.ORDER_SAVE_FAILED,
+          message: "Η πληρωμή ολοκληρώθηκε και καταγράφηκε, αλλά η ενημέρωση της παραγγελίας εκκρεμεί. Επικοινωνήστε με την υποστήριξη.",
+          status: 500,
+          cause: paidUpdateError,
+        });
+      }
+      status = STATUS_AFTER_PAYMENT;
+
+      try {
+        await sendNotification("payment-confirmation", data.email, {
+          orderNumber: data.number,
+          amount: totals.total,
+          transactionId: captureId,
+        });
+      } catch (err) {
+        logShopError(err, { stage: "saveOrderServer.paymentConfirmation", number: data.number });
+      }
     }
 
     // 4. Μείωση αποθέματος μόνο μετά επιτυχημένη καταχώρηση.
