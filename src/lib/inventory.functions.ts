@@ -2,7 +2,13 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getSupabaseAdmin } from "./supabase.server";
 import { getProduct, type Product } from "./products";
-import { ShopError, ERROR_CODES, requireAdminPassword } from "./errors";
+import { ShopError, ERROR_CODES, requireAdminPassword, userFacingMessage } from "./errors";
+import { checkStockDb, reserveCartStockDb, releaseCartStockDb } from "./inventory.store";
+
+const cartLines = z
+  .array(z.object({ id: z.string().min(1).max(100), qty: z.number().int().min(1).max(99) }))
+  .min(1)
+  .max(100);
 
 interface InventoryRow {
   product_id: string;
@@ -91,4 +97,38 @@ export const updateInventoryStock = createServerFn({ method: "POST" })
     }
 
     return { ok: true };
+  });
+
+/**
+ * Έλεγχος διαθεσιμότητας καλαθιού (δημόσιο endpoint, χωρίς login) —
+ * αντικαθιστά το προηγούμενο client-side `assertStock` από
+ * `inventory.service.ts`, που έτρεχε μέσα στο browser tab του επισκέπτη και
+ * άρα δεν είχε κανένα πραγματικό νόημα (μηδενιζόταν σε κάθε reload και δεν
+ * ήταν συγχρονισμένο με κανέναν άλλο πελάτη ή με το admin panel).
+ */
+export const checkCartStock = createServerFn({ method: "POST" })
+  .inputValidator((d) => z.object({ items: cartLines }).parse(d))
+  .handler(async ({ data }) => {
+    const checks = await checkStockDb(data.items);
+    return { checks, ok: checks.every((c) => c.inStock) };
+  });
+
+/** Κράτημα αποθέματος όταν ο πελάτης μπαίνει στο checkout (10 λεπτά TTL δεν τηρείται ακόμα server-side — βλ. σημείωση παρακάτω). */
+export const reserveCart = createServerFn({ method: "POST" })
+  .inputValidator((d) => z.object({ items: cartLines }).parse(d))
+  .handler(async ({ data }) => {
+    try {
+      await reserveCartStockDb(data.items);
+      return { ok: true as const };
+    } catch (err: unknown) {
+      return { ok: false as const, message: userFacingMessage(err) };
+    }
+  });
+
+/** Απελευθέρωση κρατήματος (όταν ο πελάτης φεύγει από το checkout χωρίς να ολοκληρώσει). */
+export const releaseCart = createServerFn({ method: "POST" })
+  .inputValidator((d) => z.object({ items: cartLines }).parse(d))
+  .handler(async ({ data }) => {
+    await releaseCartStockDb(data.items);
+    return { ok: true as const };
   });

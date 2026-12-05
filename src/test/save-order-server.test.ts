@@ -8,10 +8,10 @@ vi.mock("../lib/payment.service", () => ({
 vi.mock("../lib/notification.service", () => ({
   sendNotification: vi.fn().mockResolvedValue(undefined),
 }));
-vi.mock("../lib/inventory.service", () => ({
-  assertStock: vi.fn(),
-  decrementStock: vi.fn(),
-  lowStockIds: vi.fn().mockReturnValue([]),
+vi.mock("../lib/inventory.store", () => ({
+  assertStockDb: vi.fn().mockResolvedValue(undefined),
+  decrementStockDb: vi.fn().mockResolvedValue(undefined),
+  lowStockIdsDb: vi.fn().mockResolvedValue([]),
   LOW_STOCK_THRESHOLD: 3,
 }));
 
@@ -19,7 +19,7 @@ import { saveOrderServer } from "../lib/orders.functions";
 import { getSupabaseAdmin } from "../lib/supabase.server";
 import { paymentService } from "../lib/payment.service";
 import { sendNotification } from "../lib/notification.service";
-import { assertStock, decrementStock, lowStockIds } from "../lib/inventory.service";
+import { assertStockDb, decrementStockDb, lowStockIdsDb } from "../lib/inventory.store";
 import { ShopError, ERROR_CODES } from "../lib/errors";
 
 const VALID_INPUT = {
@@ -77,7 +77,7 @@ describe("saveOrderServer", () => {
       transactionId: "cap-1",
       amount: 42,
     });
-    vi.mocked(lowStockIds).mockReturnValue([]);
+    vi.mocked(lowStockIdsDb).mockResolvedValue([]);
 
     const result = (await callSaveOrder(VALID_INPUT)) as { ok: boolean; captureId: string | null };
     expect(result.ok).toBe(true);
@@ -87,7 +87,7 @@ describe("saveOrderServer", () => {
     expect(paymentService.capturePayment).toHaveBeenCalledWith("paypal", "intent-123");
     // insert έγινε με status = paid (online payment)
     expect(sb.builder.insert).toHaveBeenCalled();
-    expect(decrementStock).toHaveBeenCalled();
+    expect(decrementStockDb).toHaveBeenCalled();
     expect(sendNotification).toHaveBeenCalled();
   });
 
@@ -102,7 +102,7 @@ describe("saveOrderServer", () => {
       code: ERROR_CODES.PAYMENT_PROVIDER_FAILED,
       status: 402,
     });
-    expect(decrementStock).not.toHaveBeenCalled();
+    expect(decrementStockDb).not.toHaveBeenCalled();
     expect(sendNotification).not.toHaveBeenCalled();
   });
 
@@ -111,7 +111,7 @@ describe("saveOrderServer", () => {
     vi.mocked(paymentService.capturePayment).mockRejectedValue(new Error("network"));
 
     await expect(callSaveOrder(VALID_INPUT)).rejects.toThrow("network");
-    expect(decrementStock).not.toHaveBeenCalled();
+    expect(decrementStockDb).not.toHaveBeenCalled();
   });
 
   it("insert failure: πετάει ShopError ORDER_SAVE_FAILED και ΔΕΝ μειώνει απόθεμα", async () => {
@@ -128,13 +128,13 @@ describe("saveOrderServer", () => {
       status: 500,
     });
     // Το decrement γίνεται ΜΟΝΟ μετά επιτυχημένη εγγραφή.
-    expect(decrementStock).not.toHaveBeenCalled();
+    expect(decrementStockDb).not.toHaveBeenCalled();
   });
 
   it("εκτός-σύνδεσης πληρωμή (bank): δεν καλεί capture, status = pending", async () => {
     const sb = makeSupabase();
     vi.mocked(getSupabaseAdmin).mockReturnValue(sb as never);
-    vi.mocked(lowStockIds).mockReturnValue([]);
+    vi.mocked(lowStockIdsDb).mockResolvedValue([]);
 
     const result = (await callSaveOrder({ ...VALID_INPUT, payment: "bank", paymentIntentId: undefined })) as {
       ok: boolean;
@@ -151,7 +151,7 @@ describe("saveOrderServer", () => {
     const sb = makeSupabase();
     vi.mocked(getSupabaseAdmin).mockReturnValue(sb as never);
     vi.mocked(paymentService.capturePayment).mockResolvedValue({ ok: true, transactionId: "cap-3" });
-    vi.mocked(lowStockIds).mockReturnValue(["a", "b"]);
+    vi.mocked(lowStockIdsDb).mockResolvedValue(["a", "b"]);
 
     await callSaveOrder(VALID_INPUT);
     const lowStockCalls = vi.mocked(sendNotification).mock.calls.filter((c) => c[0] === "low-stock");
@@ -167,19 +167,19 @@ describe("saveOrderServer", () => {
 
     const result = (await callSaveOrder(VALID_INPUT)) as { ok: boolean };
     expect(result.ok).toBe(true);
-    expect(decrementStock).toHaveBeenCalled();
+    expect(decrementStockDb).toHaveBeenCalled();
   });
 
-  it("assertStock rejection περνάει στον χρήστη (409)", async () => {
+  it("assertStockDb rejection περνάει στον χρήστη (409)", async () => {
     vi.mocked(getSupabaseAdmin).mockReturnValue(makeSupabase() as never);
-    vi.mocked(assertStock).mockImplementation(() => {
-      throw new ShopError({
+    vi.mocked(assertStockDb).mockRejectedValue(
+      new ShopError({
         domain: "inventory",
         code: ERROR_CODES.INSUFFICIENT_STOCK,
         message: "Το απόθεμα δεν επαρκεί.",
         status: 409,
-      });
-    });
+      }),
+    );
 
     await expect(callSaveOrder(VALID_INPUT)).rejects.toMatchObject({ status: 409 });
     expect(paymentService.capturePayment).not.toHaveBeenCalled();

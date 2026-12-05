@@ -4,7 +4,7 @@ import { getProduct } from "./products";
 import { computeTotals, type PaymentMethod } from "./pricing";
 import { getSupabaseAdmin } from "./supabase.server";
 import { paymentService } from "./payment.service";
-import { assertStock, decrementStock, lowStockIds, LOW_STOCK_THRESHOLD } from "./inventory.service";
+import { assertStockDb, decrementStockDb, lowStockIdsDb, LOW_STOCK_THRESHOLD } from "./inventory.store";
 import { ShopError, ERROR_CODES, logShopError, requireAdminPassword } from "./errors";
 import { assertTransition, ORDER_STATUSES, STATUS_AFTER_PAYMENT, STATUS_INITIAL, type OrderStatus } from "./order-status";
 import type { ShippingMethod } from "./shipping";
@@ -68,7 +68,7 @@ export const saveOrderServer = createServerFn({ method: "POST" })
     });
 
     // 1. Απόθεμα — απορρίπτει πριν φτάσει σε πληρωμή.
-    assertStock(items);
+    await assertStockDb(items);
 
     // 2. Χρήμα — πάντα από τον κατάλογο, ποτέ από τον browser.
     const totals = computeTotals(
@@ -133,10 +133,10 @@ export const saveOrderServer = createServerFn({ method: "POST" })
     }
 
     // 4. Μείωση αποθέματος μόνο μετά επιτυχημένη καταχώρηση.
-    decrementStock(items);
+    await decrementStockDb(items);
 
     // 5. Low-stock ειδοποίηση admin (email μέσω notification service).
-    for (const id of lowStockIds()) {
+    for (const id of await lowStockIdsDb()) {
       await sendNotification("low-stock", "admin", {
         productId: id,
         threshold: LOW_STOCK_THRESHOLD,

@@ -117,6 +117,12 @@ create table if not exists public.inventory (
   updated_at timestamptz not null default now()
 );
 
+-- Τελευταία φορά που άλλαξε το `reserved` — επιτρέπει στο
+-- src/lib/inventory.store.ts να θεωρήσει "ληγμένο" ένα κράτημα που ξεπέρασε
+-- το TTL (π.χ. πελάτης που έφυγε από το checkout χωρίς να ολοκληρώσει),
+-- χωρίς να χρειάζεται ξεχωριστό background cron job.
+alter table public.inventory add column if not exists reserved_at timestamptz not null default now();
+
 alter table public.inventory enable row level security;
 
 -- =========================================================

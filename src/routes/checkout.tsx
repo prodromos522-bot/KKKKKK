@@ -16,12 +16,7 @@ import {
   SHIPPING_OPTIONS,
   type ShippingMethod,
 } from "@/lib/shipping";
-import {
-  reserveCartStock,
-  releaseCartStock,
-  assertStock,
-  getAvailable,
-} from "@/lib/inventory.service";
+import { checkCartStock, reserveCart, releaseCart } from "@/lib/inventory.functions";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/checkout")({
@@ -68,37 +63,46 @@ function CheckoutPage() {
   );
   const onlinePayment = paymentOptions.find((o) => o.id === payment)?.online ?? false;
 
-  // Κράτημα αποθέματος όταν ο πελάτης είναι στο checkout (10 λεπτά TTL)
+  // Κράτημα αποθέματος όταν ο πελάτης είναι στο checkout (10 λεπτά TTL).
+  // Server-authoritative πλέον μέσω inventory.functions.ts -> inventory.store.ts
+  // (backed από το ίδιο Supabase `inventory` table που βλέπει και το admin) —
+  // πριν αυτό έτρεχε αποκλειστικά στο browser tab του επισκέπτη, χωρίς κανένα
+  // πραγματικό αποτέλεσμα πέρα από αυτό το ένα tab.
   useEffect(() => {
     const lines = items.map((i) => ({ id: i.product.id, qty: i.qty }));
     if (lines.length === 0) return;
-    try {
-      assertStock(lines); // έλεγχος διαθεσιμότητας πριν το κράτημα
-      reserveCartStock(lines); // κράτημα για 10 λεπτά
-    } catch (err: unknown) {
-      setError(userFacingMessage(err));
-    }
+    let cancelled = false;
+    reserveCart({ data: { items: lines } })
+      .then((result) => {
+        if (!cancelled && !result.ok) setError(result.message ?? "Το απόθεμα δεν επαρκεί.");
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) setError(userFacingMessage(err));
+      });
     return () => {
-      releaseCartStock(lines); // απελευθέρωση αν φύγει ο πελάτης
+      cancelled = true;
+      releaseCart({ data: { items: lines } }).catch(() => {
+        // best-effort — αν αποτύχει, το TTL (10 λεπτά) το ελευθερώνει ούτως ή άλλως
+      });
     };
   }, [items]);
 
-  // Έλεγχος απόθεματος πάλι πριν την τελική αποθήκευση (αφού μπορεί να αλλάξει μεταξύ��)
-  function validateStockBeforeOrder() {
+  // Έλεγχος αποθέματος πάλι πριν την τελική αποθήκευση (αφού μπορεί να άλλαξε στο μεταξύ)
+  async function validateStockBeforeOrder() {
     const lines = items.map((i) => ({ id: i.product.id, qty: i.qty }));
-    try {
-      assertStock(lines);
-    } catch (err: unknown) {
-      setError(userFacingMessage(err));
-      throw err;
+    const result = await checkCartStock({ data: { items: lines } });
+    if (!result.ok) {
+      const message = "Το απόθεμα δεν επαρκεί για κάποιο από τα προϊόντα του καλαθιού σας.";
+      setError(message);
+      throw new Error(message);
     }
   }
 
-  function completeOrder(captureId?: string) {
+  async function completeOrder(captureId?: string) {
     const form = formRef.current;
     if (!form) return;
     setError(null);
-    validateStockBeforeOrder(); // τελευταίος έλεγχος απόθεματος πριν την παραγγελία
+    await validateStockBeforeOrder(); // τελευταίος έλεγχος απόθεματος πριν την παραγγελία
     const f = new FormData(form);
     const number = newOrderNumber();
     const order: Order = {
@@ -187,7 +191,11 @@ function CheckoutPage() {
         e.preventDefault();
         // Online methods (card/PayPal) complete through the PayPal buttons' onApprove
         // callback instead, once the payment is actually captured.
-        if (!onlinePayment) completeOrder();
+        if (!onlinePayment) {
+          completeOrder().catch(() => {
+            // το error state έχει ήδη ενημερωθεί μέσα στο completeOrder/validateStockBeforeOrder
+          });
+        }
       }}
     >
       <div className="space-y-10">
@@ -384,7 +392,11 @@ function CheckoutPage() {
             funding={payment === "card" ? "card" : "paypal"}
             items={items.map((i) => ({ id: i.product.id, qty: i.qty }))}
             validate={() => formRef.current?.reportValidity() ?? false}
-            onPaid={(captureId) => completeOrder(captureId)}
+            onPaid={(captureId) => {
+              completeOrder(captureId).catch(() => {
+                // το error state έχει ήδη ενημερωθεί μέσα στο completeOrder/validateStockBeforeOrder
+              });
+            }}
           />
         ) : (
           <Button type="submit" size="xl" variant="sale" className="w-full">
