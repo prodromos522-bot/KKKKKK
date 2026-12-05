@@ -86,14 +86,15 @@ describe("saveOrderServer", () => {
 
     // capture κλήθηκε με τη μέθοδο και το intent
     expect(paymentService.capturePayment).toHaveBeenCalledWith("paypal", "intent-123");
-    // insert έγινε με status = paid (online payment)
+    // Η παραγγελία και το payment attempt αποθηκεύονται πριν από το capture.
     expect(sb.builder.insert).toHaveBeenCalled();
     expect(decrementStockDb).toHaveBeenCalled();
     expect(sendNotification).toHaveBeenCalled();
   });
 
   it("capture failure: pending order remains saved, stock is not decremented", async () => {
-    vi.mocked(getSupabaseAdmin).mockReturnValue(makeSupabase() as never);
+    const sb = makeSupabase();
+    vi.mocked(getSupabaseAdmin).mockReturnValue(sb as never);
     vi.mocked(paymentService.capturePayment).mockResolvedValue({
       ok: false,
       error: "provider down",
@@ -131,7 +132,7 @@ describe("saveOrderServer", () => {
       code: ERROR_CODES.ORDER_SAVE_FAILED,
       status: 500,
     });
-    // Το decrement γίνεται ΜΟΝΟ μετά επιτυχημένη εγγραφή.
+    // Το decrement γίνεται ΜΟΝΟ μετά επιτυχημένη πληρωμή και αποθήκευση.
     expect(decrementStockDb).not.toHaveBeenCalled();
   });
 
