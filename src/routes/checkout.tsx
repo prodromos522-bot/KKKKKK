@@ -386,8 +386,13 @@ function CheckoutPage() {
             items={items.map((i) => ({ id: i.product.id, qty: i.qty }))}
             shippingMethod={shippingMethod}
             validate={() => formRef.current?.reportValidity() ?? false}
-            onPaid={(orderId) => {
-              completeOrder(orderId).catch((err: unknown) => setError(userFacingMessage(err)));
+            onPaid={async (orderId) => {
+              try {
+                await completeOrder(orderId);
+              } catch (err) {
+                setError(userFacingMessage(err));
+                throw err;
+              }
             }}
           />
         ) : (
