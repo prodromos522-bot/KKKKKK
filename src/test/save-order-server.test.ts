@@ -29,7 +29,7 @@ const VALID_INPUT = {
   phone: "2100000000",
   address: "Οδος 1, Αθήνα",
   payment: "paypal",
-  items: [{ id: "p1", qty: 2 }],
+  items: [{ id: "parodontax-classic", qty: 2 }],
   paymentIntentId: "intent-123",
   shippingMethod: "standard",
 };
@@ -69,13 +69,14 @@ beforeEach(() => {
 });
 
 describe("saveOrderServer", () => {
-  it("happy path: capture, insert, decrement, notifications", async () => {
+  it("happy path: pending insert, capture, payment record, paid update, decrement", async () => {
     const sb = makeSupabase();
     vi.mocked(getSupabaseAdmin).mockReturnValue(sb as never);
     vi.mocked(paymentService.capturePayment).mockResolvedValue({
       ok: true,
       transactionId: "cap-1",
-      amount: 42,
+      amount: 13.3,
+      currency: "EUR",
     });
     vi.mocked(lowStockIdsDb).mockResolvedValue([]);
 
@@ -84,15 +85,16 @@ describe("saveOrderServer", () => {
     expect(result.captureId).toBe("cap-1");
 
     // capture κλήθηκε με τη μέθοδο και το intent
-    expect(paymentService.capturePayment).toHaveBeenCalledWith("paypal", "intent-123");
-    // insert έγινε με status = paid (online payment)
+    expect(paymentService.capturePayment).toHaveBeenCalledWith("paypal", "intent-123", 13.3);
+    // Η παραγγελία και το payment attempt αποθηκεύονται πριν από το capture.
     expect(sb.builder.insert).toHaveBeenCalled();
     expect(decrementStockDb).toHaveBeenCalled();
     expect(sendNotification).toHaveBeenCalled();
   });
 
-  it("capture failure: δεν γίνεται insert, δεν μειώνεται απόθεμα", async () => {
-    vi.mocked(getSupabaseAdmin).mockReturnValue(makeSupabase() as never);
+  it("capture failure: pending order remains saved, stock is not decremented", async () => {
+    const sb = makeSupabase();
+    vi.mocked(getSupabaseAdmin).mockReturnValue(sb as never);
     vi.mocked(paymentService.capturePayment).mockResolvedValue({
       ok: false,
       error: "provider down",
@@ -102,6 +104,7 @@ describe("saveOrderServer", () => {
       code: ERROR_CODES.PAYMENT_PROVIDER_FAILED,
       status: 402,
     });
+    expect(sb.builder.insert).toHaveBeenCalledTimes(2);
     expect(decrementStockDb).not.toHaveBeenCalled();
     expect(sendNotification).not.toHaveBeenCalled();
   });
@@ -121,13 +124,15 @@ describe("saveOrderServer", () => {
     vi.mocked(paymentService.capturePayment).mockResolvedValue({
       ok: true,
       transactionId: "cap-2",
+      amount: 13.3,
+      currency: "EUR",
     });
 
     await expect(callSaveOrder(VALID_INPUT)).rejects.toMatchObject({
       code: ERROR_CODES.ORDER_SAVE_FAILED,
       status: 500,
     });
-    // Το decrement γίνεται ΜΟΝΟ μετά επιτυχημένη εγγραφή.
+    // Το decrement γίνεται ΜΟΝΟ μετά επιτυχημένη πληρωμή και αποθήκευση.
     expect(decrementStockDb).not.toHaveBeenCalled();
   });
 
@@ -150,7 +155,7 @@ describe("saveOrderServer", () => {
   it("λήπτης low-stock ειδοποίησης καλείται για κάθε id", async () => {
     const sb = makeSupabase();
     vi.mocked(getSupabaseAdmin).mockReturnValue(sb as never);
-    vi.mocked(paymentService.capturePayment).mockResolvedValue({ ok: true, transactionId: "cap-3" });
+    vi.mocked(paymentService.capturePayment).mockResolvedValue({ ok: true, transactionId: "cap-3", amount: 13.3, currency: "EUR" });
     vi.mocked(lowStockIdsDb).mockResolvedValue(["a", "b"]);
 
     await callSaveOrder(VALID_INPUT);
@@ -162,7 +167,7 @@ describe("saveOrderServer", () => {
   it("αποτυχία notification δεν αποτυγχαίνει την παραγγελία", async () => {
     const sb = makeSupabase();
     vi.mocked(getSupabaseAdmin).mockReturnValue(sb as never);
-    vi.mocked(paymentService.capturePayment).mockResolvedValue({ ok: true, transactionId: "cap-4" });
+    vi.mocked(paymentService.capturePayment).mockResolvedValue({ ok: true, transactionId: "cap-4", amount: 13.3, currency: "EUR" });
     vi.mocked(sendNotification).mockRejectedValue(new Error("smtp down"));
 
     const result = (await callSaveOrder(VALID_INPUT)) as { ok: boolean };

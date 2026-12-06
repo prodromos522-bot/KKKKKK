@@ -29,6 +29,7 @@ export interface PaymentChargeResult {
   /** Provider transaction/capture id — αποθηκεύεται στην παραγγελία. */
   transactionId?: string;
   amount?: number;
+  currency?: string;
   /** Raw provider error (log only). */
   error?: unknown;
 }
@@ -40,7 +41,7 @@ export interface PaymentProvider {
   /** Δημιουργεί ένα payment intent/order στον provider. */
   createPayment(args: { lines: CartLine[]; method: PaymentMethod }): Promise<{ intentId: string; amount: number }>;
   /** Ολοκληρώνει/καταχωρεί την πληρωμή (capture). */
-  capturePayment(args: { intentId: string }): Promise<PaymentChargeResult>;
+  capturePayment(args: { intentId: string; expectedAmount?: number }): Promise<PaymentChargeResult>;
   /** Επιστροφή χρημάτων για ήδη captured πληρωμή. */
   refundPayment(args: { captureId: string; amount: number }): Promise<PaymentChargeResult>;
 }
@@ -110,12 +111,24 @@ const paypalProvider: PaymentProvider = {
     }
   },
 
-  async capturePayment({ intentId }) {
+  async capturePayment({ intentId, expectedAmount }) {
     try {
+      const approved = await paypal<{
+        status: string;
+        purchase_units?: { amount?: { value: string; currency_code: string } }[];
+      }>(`/v2/checkout/orders/${intentId}`);
+      const approvedAmount = Number(approved.purchase_units?.[0]?.amount?.value);
+      if (
+        approved.status !== "APPROVED" ||
+        approved.purchase_units?.[0]?.amount?.currency_code !== "EUR" ||
+        (expectedAmount !== undefined && Math.round(approvedAmount * 100) !== Math.round(expectedAmount * 100))
+      ) {
+        return { ok: false, error: "PayPal order is not approved or the amount does not match the server quote." };
+      }
       const res = await paypal<{
         status: string;
         purchase_units?: {
-          payments?: { captures?: { id: string; status: string; amount: { value: string } }[] };
+          payments?: { captures?: { id: string; status: string; amount: { value: string; currency_code: string } }[] };
         }[];
       }>(`/v2/checkout/orders/${intentId}/capture`, {
         method: "POST",
@@ -125,7 +138,7 @@ const paypalProvider: PaymentProvider = {
       if (res.status !== "COMPLETED" || !capture || capture.status !== "COMPLETED") {
         return { ok: false, error: `status=${res.status} capture=${capture?.status ?? "none"}` };
       }
-      return { ok: true, transactionId: capture.id, amount: Number(capture.amount.value) };
+      return { ok: true, transactionId: capture.id, amount: Number(capture.amount.value), currency: capture.amount.currency_code };
     } catch (err: unknown) {
       logShopError(err, { provider: "paypal", stage: "capturePayment" });
       return { ok: false, error: err };
@@ -177,7 +190,7 @@ export const paymentService = {
     }
     return provider.createPayment({ lines, method });
   },
-  async capturePayment(method: PaymentMethod, intentId: string) {
+  async capturePayment(method: PaymentMethod, intentId: string, expectedAmount?: number) {
     const provider = getProviderForMethod(method);
     if (!provider) {
       throw new ShopError({
@@ -187,7 +200,7 @@ export const paymentService = {
         status: 400,
       });
     }
-    return provider.capturePayment({ intentId });
+    return provider.capturePayment({ intentId, expectedAmount });
   },
   async refundPayment(method: PaymentMethod, captureId: string, amount: number) {
     const provider = getProviderForMethod(method);

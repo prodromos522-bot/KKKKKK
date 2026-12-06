@@ -98,11 +98,14 @@ function CheckoutPage() {
     }
   }
 
-  async function completeOrder(captureId?: string) {
+  async function completeOrder(paymentIntentId?: string) {
     const form = formRef.current;
     if (!form) return;
     setError(null);
     await validateStockBeforeOrder(); // τελευταίος έλεγχος απόθεματος πριν την παραγγελία
+    if (onlinePayment && !paymentIntentId) {
+      throw new Error("Δεν βρέθηκε η ταυτότητα της πληρωμής.");
+    }
     const f = new FormData(form);
     const number = newOrderNumber();
     const order: Order = {
@@ -120,19 +123,8 @@ function CheckoutPage() {
         qty: i.qty,
         price: i.product.price,
       })),
-      ...(captureId ? { paypalCaptureId: captureId } : {}),
     };
-    saveOrder(order);
-    setDone({ number, email: order.email, total: order.total });
-    clear();
-    window.scrollTo({ top: 0 });
-
-    // Persist centrally too (Supabase), so the order isn't only in this
-    // visitor's own browser. The payment itself is already done by this
-    // point (captured by PayPal, or "pay on delivery/at the bank" for the
-    // other methods), so a failure here must not block the confirmation
-    // screen — it's logged for us to notice, not shown to the customer.
-    saveOrderServer({
+    await saveOrderServer({
       data: {
         number: order.number,
         name: order.name,
@@ -142,13 +134,14 @@ function CheckoutPage() {
         payment: order.payment,
         shippingMethod,
         items: items.map((i) => ({ id: i.product.id, qty: i.qty })),
-        ...(captureId ? { paypalCaptureId: captureId } : {}),
+        ...(paymentIntentId ? { paymentIntentId } : {}),
         ...(userId ? { userId } : {}),
       },
-    }).catch((err: unknown) => {
-      setError(userFacingMessage(err));
-      console.error("Order", order.number, "was not saved to the backend:", err);
     });
+    saveOrder(order);
+    setDone({ number, email: order.email, total: order.total });
+    clear();
+    window.scrollTo({ top: 0 });
   }
 
   if (done) {
@@ -391,11 +384,15 @@ function CheckoutPage() {
             key={payment}
             funding={payment === "card" ? "card" : "paypal"}
             items={items.map((i) => ({ id: i.product.id, qty: i.qty }))}
+            shippingMethod={shippingMethod}
             validate={() => formRef.current?.reportValidity() ?? false}
-            onPaid={(captureId) => {
-              completeOrder(captureId).catch(() => {
-                // το error state έχει ήδη ενημερωθεί μέσα στο completeOrder/validateStockBeforeOrder
-              });
+            onPaid={async (orderId) => {
+              try {
+                await completeOrder(orderId);
+              } catch (err) {
+                setError(userFacingMessage(err));
+                throw err;
+              }
             }}
           />
         ) : (
