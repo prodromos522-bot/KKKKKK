@@ -9,7 +9,8 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getSupabaseAdmin } from "./supabase.server";
-import { ShopError, ERROR_CODES, logShopError } from "./errors";
+import { ShopError, ERROR_CODES } from "./errors";
+import { logShopError } from "./error-log.store";
 
 export type NotificationKind =
   | "order-confirmation"

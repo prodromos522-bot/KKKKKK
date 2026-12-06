@@ -200,3 +200,22 @@ create table if not exists public.newsletter_subscribers (
 );
 
 alter table public.newsletter_subscribers enable row level security;
+
+-- =========================================================
+-- ERROR LOGS (durable server-side error logging)
+-- =========================================================
+-- Γράφεται από το src/lib/error-log.store.ts, best-effort/fail-open — αν η
+-- Supabase δεν είναι ρυθμισμένη, το logging συνεχίζει μόνο με console.error.
+-- Μόνο το service-role key γράφει/διαβάζει εδώ (RLS enabled, καμία policy).
+create table if not exists public.error_logs (
+  id uuid primary key default gen_random_uuid(),
+  domain text not null,
+  code text not null,
+  message text not null,
+  context jsonb,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists error_logs_created_at_idx on public.error_logs (created_at desc);
+
+alter table public.error_logs enable row level security;

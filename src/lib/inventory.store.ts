@@ -24,7 +24,8 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getSupabaseAdmin } from "./supabase.server";
-import { ShopError, ERROR_CODES, logShopError } from "./errors";
+import { ShopError, ERROR_CODES } from "./errors";
+import { logShopError } from "./error-log.store";
 
 /**
  * Γυρνάει τον Supabase client, ή null αν δεν είναι ρυθμισμένος ακόμα

@@ -8,7 +8,8 @@
  */
 import { computeTotals, type PaymentMethod } from "./pricing";
 import { getProduct } from "./products";
-import { ShopError, ERROR_CODES, logShopError } from "./errors";
+import { ShopError, ERROR_CODES } from "./errors";
+import { logShopError } from "./error-log.store";
 import { paypal } from "./paypal.server";
 
 export interface CartLine {
