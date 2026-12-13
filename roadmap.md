@@ -27,11 +27,11 @@
 - [x] Auth: register (με email verification), login, logout, password reset request, profile update
 - [x] Account page: tabs Παραγγελίες/Προφίλ, status badges
 - [x] Admin: αλλαγή κατάστασης παραγγελίας με dropdown (status transitions)
+- [x] Email dispatch (notification module): real emails μέσω Resend REST API (`src/lib/notification.service.ts`), με fallback σε `console.log` αν λείπει `RESEND_API_KEY`
 
 ## Επόμενα βήματα
 
 - [ ] Shipping provider integration (ACS/ΕΛΤΑ/Box Now) + real tracking numbers
-- [ ] Email dispatch (notification module) — πίνακας `notifications` υπάρχει, χρειάζεται provider (π.χ. Resend/Supabase Edge Function)
 - [ ] Admin: product/category/coupon/discount CRUD, sales analytics, refund management
 - [ ] Loyalty points
 - [ ] AI advisor (module 3)

@@ -23,7 +23,7 @@ export const SHIPPING_OPTIONS: ShippingOption[] = [
   },
   {
     id: "express",
-    label: "Εκφραστική Αποστολή",
+    label: "Ταχεία Αποστολή",
     note: "1-2 εργάσιμες ημέρες",
     cost: 7.9,
   },

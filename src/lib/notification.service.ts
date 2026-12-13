@@ -96,7 +96,7 @@ function renderEmail(
           <h1>Η πληρωμή σας ολοκληρώθηκε!</h1>
           <p>Αριθμός παραγγελίας: <strong>${escapeHtml(payload.orderNumber)}</strong></p>
           <p>Ποσό: <strong>${escapeHtml(Number(payload.amount).toFixed(2))} €</strong></p>
-          <p>Τρανζακτία: <strong>${escapeHtml(payload.transactionId)}</strong></p>
+          <p>Συναλλαγή: <strong>${escapeHtml(payload.transactionId)}</strong></p>
         </div>`,
       };
     }
@@ -126,7 +126,7 @@ function renderEmail(
         html: `<div style="${baseStyles}">
           <h1>Ειδοποίηση χαμηλού αποθέματος</h1>
           <p>Προϊόν: <strong>${escapeHtml(payload.productId)}</strong></p>
-          <p>Καθέκτο: <strong>${escapeHtml(payload.threshold)}</strong></p>
+          <p>Κατώφλι: <strong>${escapeHtml(payload.threshold)}</strong></p>
           <p>Παραγγελία: <strong>${escapeHtml(payload.orderNumber)}</strong></p>
         </div>`,
       };
