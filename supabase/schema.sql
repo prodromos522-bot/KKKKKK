@@ -34,6 +34,9 @@ begin
 end;
 $$ language plpgsql security definer;
 
+-- idempotent: επιτρέπει να τρέξει το script ξανά χωρίς error αν το trigger
+-- υπάρχει ήδη (π.χ. re-run μετά από αλλαγή στο handle_new_user()).
+drop trigger if exists on_auth_user_created on auth.users;
 create trigger on_auth_user_created
   after insert on auth.users
   for each row execute procedure public.handle_new_user();

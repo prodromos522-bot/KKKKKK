@@ -1,12 +1,21 @@
 import { createStart, createCsrfMiddleware, createMiddleware } from "@tanstack/react-start";
 
 import { renderErrorPage } from "./lib/error-page";
+import { ShopError } from "./lib/errors";
 
 const errorMiddleware = createMiddleware().server(async ({ next }) => {
   try {
     return await next();
   } catch (error) {
-    if (error != null && typeof error === "object" && "statusCode" in error) {
+    // ShopError (ο κύριος τρόπος που τα server functions μας επιστρέφουν
+    // δομημένα λάθη) έχει πεδίο `status`, όχι `statusCode` — ο παλιός έλεγχος
+    // "statusCode" in error ποτέ δεν έπιανε ένα ShopError, οπότε κάθε τέτοιο
+    // σφάλμα κατέληγε να μετατρέπεται σε γενική HTML error page αντί να
+    // περάσει ως serialized JSON error στον client.
+    if (
+      error instanceof ShopError ||
+      (error != null && typeof error === "object" && ("status" in error || "statusCode" in error))
+    ) {
       throw error;
     }
     console.error(error);

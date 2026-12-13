@@ -72,7 +72,9 @@ export function PaypalButton({
           onClick: (_: unknown, actions: { resolve: () => unknown; reject: () => unknown }) =>
             latest.current.validate() ? actions.resolve() : actions.reject(),
           createOrder: async () => {
-            const { orderId } = await createOrder({ data: { items: latest.current.items, shippingMethod: latest.current.shippingMethod } });
+            const { orderId } = await createOrder({
+              data: { items: latest.current.items, shippingMethod: latest.current.shippingMethod },
+            });
             return orderId;
           },
           onApprove: async (data: { orderID: string }) => {

@@ -1,6 +1,39 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 // Mocks πριν από κάθε import του module υπό δοκιμή.
+//
+// Το πραγματικό @tanstack/react-start createServerFn βασίζεται σε compile-time
+// μετασχηματισμό (Vite/Babel plugin) που χωρίζει το .handler(fn) σε ένα ζευγάρι
+// extractedFn/serverFn με σωστό envelope-wrapping του αποτελέσματος. Αυτός ο
+// μετασχηματισμός ΔΕΝ τρέχει κάτω από vitest (το vitest.config.ts δεν
+// περιλαμβάνει το tanstackStart() plugin), οπότε καλώντας το εξαγόμενο
+// αντικείμενο απευθείας περνάμε από την μη-μεταγλωττισμένη "client" διαδρομή,
+// η οποία δεν ξετυλίγει σωστά το αποτέλεσμα (το result καταλήγει undefined)
+// και χρειάζεται ενεργό "Start context" (AsyncLocalStorage) που δεν υπάρχει σε
+// μονάδα δοκιμής. Αντί να αναπαράγουμε αυτά τα εσωτερικά, κάνουμε mock το ίδιο
+// το createServerFn ώστε να επιστρέφει μια απλή, προβλέψιμη συνάρτηση που
+// τρέχει τον input validator και μετά καλεί το πραγματικό handler — αυτό
+// δοκιμάζει τη λογική της επιχείρησης χωρίς να εξαρτάται από τα εσωτερικά του
+// TanStack Start router/middleware.
+vi.mock("@tanstack/react-start", () => ({
+  createServerFn: () => {
+    let validate: (input: unknown) => unknown = (input) => input;
+    const api = {
+      inputValidator(fn: (input: unknown) => unknown) {
+        validate = fn;
+        return api;
+      },
+      handler(fn: (ctx: { data: unknown }) => unknown) {
+        const callable = async (opts?: { data?: unknown }) => {
+          const data = validate(opts?.data);
+          return fn({ data });
+        };
+        return callable;
+      },
+    };
+    return api;
+  },
+}));
 vi.mock("../lib/supabase.server", () => ({ getSupabaseAdmin: vi.fn() }));
 vi.mock("../lib/payment.service", () => ({
   paymentService: { capturePayment: vi.fn() },
@@ -35,13 +68,20 @@ const VALID_INPUT = {
 };
 
 /** Ψευδο-supabase: .from().insert() / .update().eq() με configure σφάλματα. */
-function makeSupabase(opts: { insertError?: unknown; selectSingle?: { data?: unknown; error?: unknown } } = {}) {
+function makeSupabase(
+  opts: { insertError?: unknown; selectSingle?: { data?: unknown; error?: unknown } } = {},
+) {
   const chained: Record<string, unknown> = {};
   const builder = {
     insert: vi.fn(() => Promise.resolve({ error: opts.insertError ?? null })),
     select: vi.fn(() => builder),
     eq: vi.fn(() => builder),
-    single: vi.fn(() => Promise.resolve({ data: opts.selectSingle?.data ?? null, error: opts.selectSingle?.error ?? null })),
+    single: vi.fn(() =>
+      Promise.resolve({
+        data: opts.selectSingle?.data ?? null,
+        error: opts.selectSingle?.error ?? null,
+      }),
+    ),
     update: vi.fn(() => builder),
     order: vi.fn(() => builder),
     limit: vi.fn(() => builder),
@@ -50,18 +90,11 @@ function makeSupabase(opts: { insertError?: unknown; selectSingle?: { data?: unk
   return { from, builder };
 }
 
-// saveOrderServer είναι createServerFn handler — το καλούμε μέσω του
-// εκτελέσιμου αντικειμένου. Σε test περιβάλλον το TanStack createServerFn
-// επιστρέφει καλούμενη συνάρτηση (το .handler/αποτέλεσμα κρατά τον handler).
+// Με το createServerFn mocked παραπάνω, το saveOrderServer είναι απλά μια
+// async συνάρτηση που δέχεται { data }.
 async function callSaveOrder(input: unknown) {
-  const fn = saveOrderServer as unknown as (args?: unknown) => Promise<unknown>;
-  // Ορισμένες εκδόσεις θέλουν { data: input }, άλλες το input απευθείας.
-  try {
-    return await fn.call(null, { data: input });
-  } catch (e) {
-    if (e instanceof TypeError) return await (fn as unknown as (i: unknown) => Promise<unknown>)(input);
-    throw e;
-  }
+  const fn = saveOrderServer as unknown as (args: { data: unknown }) => Promise<unknown>;
+  return fn({ data: input });
 }
 
 beforeEach(() => {
@@ -104,7 +137,10 @@ describe("saveOrderServer", () => {
       code: ERROR_CODES.PAYMENT_PROVIDER_FAILED,
       status: 402,
     });
-    expect(sb.builder.insert).toHaveBeenCalledTimes(2);
+    // 3 inserts: η αρχική pending παραγγελία, το payment attempt, και το
+    // error log που αποθηκεύει το logShopError στη Supabase (error_logs)
+    // μέσω του error-log.store.ts — fire-and-forget, best-effort logging.
+    expect(sb.builder.insert).toHaveBeenCalledTimes(3);
     expect(decrementStockDb).not.toHaveBeenCalled();
     expect(sendNotification).not.toHaveBeenCalled();
   });
@@ -141,7 +177,11 @@ describe("saveOrderServer", () => {
     vi.mocked(getSupabaseAdmin).mockReturnValue(sb as never);
     vi.mocked(lowStockIdsDb).mockResolvedValue([]);
 
-    const result = (await callSaveOrder({ ...VALID_INPUT, payment: "bank", paymentIntentId: undefined })) as {
+    const result = (await callSaveOrder({
+      ...VALID_INPUT,
+      payment: "bank",
+      paymentIntentId: undefined,
+    })) as {
       ok: boolean;
       status: string;
       captureId: string | null;
@@ -155,19 +195,33 @@ describe("saveOrderServer", () => {
   it("λήπτης low-stock ειδοποίησης καλείται για κάθε id", async () => {
     const sb = makeSupabase();
     vi.mocked(getSupabaseAdmin).mockReturnValue(sb as never);
-    vi.mocked(paymentService.capturePayment).mockResolvedValue({ ok: true, transactionId: "cap-3", amount: 13.3, currency: "EUR" });
+    vi.mocked(paymentService.capturePayment).mockResolvedValue({
+      ok: true,
+      transactionId: "cap-3",
+      amount: 13.3,
+      currency: "EUR",
+    });
     vi.mocked(lowStockIdsDb).mockResolvedValue(["a", "b"]);
 
     await callSaveOrder(VALID_INPUT);
-    const lowStockCalls = vi.mocked(sendNotification).mock.calls.filter((c) => c[0] === "low-stock");
+    const lowStockCalls = vi
+      .mocked(sendNotification)
+      .mock.calls.filter((c) => c[0] === "low-stock");
     expect(lowStockCalls).toHaveLength(2);
-    expect(lowStockCalls.map((c) => c[2]?.productId)).toEqual(["a", "b"]);
+    expect(
+      lowStockCalls.map((c) => (c[2] as { productId?: string } | undefined)?.["productId"]),
+    ).toEqual(["a", "b"]);
   });
 
   it("αποτυχία notification δεν αποτυγχαίνει την παραγγελία", async () => {
     const sb = makeSupabase();
     vi.mocked(getSupabaseAdmin).mockReturnValue(sb as never);
-    vi.mocked(paymentService.capturePayment).mockResolvedValue({ ok: true, transactionId: "cap-4", amount: 13.3, currency: "EUR" });
+    vi.mocked(paymentService.capturePayment).mockResolvedValue({
+      ok: true,
+      transactionId: "cap-4",
+      amount: 13.3,
+      currency: "EUR",
+    });
     vi.mocked(sendNotification).mockRejectedValue(new Error("smtp down"));
 
     const result = (await callSaveOrder(VALID_INPUT)) as { ok: boolean };

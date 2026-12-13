@@ -9,15 +9,6 @@ import { getSupabaseAdmin } from "./supabase.server";
 import { ShopError, ERROR_CODES } from "./errors";
 import { logShopError } from "./error-log.store";
 
-const addressInput = z.object({
-  userId: z.string().uuid(),
-  label: z.string().min(1).max(50).optional(),
-  street: z.string().min(1).max(200),
-  city: z.string().min(1).max(100),
-  zip: z.string().min(1).max(20),
-  isDefault: z.boolean().optional(),
-});
-
 export interface Address {
   id: string;
   user_id: string;
@@ -29,13 +20,46 @@ export interface Address {
   created_at: string;
 }
 
+/**
+ * Επαληθεύει ότι το δοθέν accessToken (Supabase session JWT) ανήκει πράγματι
+ * στον χρήστη με id === userId, πριν επιτραπεί οποιαδήποτε ανάγνωση/εγγραφή
+ * στις διευθύνσεις του — χωρίς αυτό, οποιοσδήποτε μπορούσε να διαβάσει ή να
+ * τροποποιήσει τις διευθύνσεις άλλου χρήστη γνωρίζοντας απλώς το UUID του
+ * (IDOR).
+ */
+async function requireOwner(accessToken: string, userId: string): Promise<void> {
+  const supabase = getSupabaseAdmin();
+  const { data, error } = await supabase.auth.getUser(accessToken);
+  if (error || !data?.user || data.user.id !== userId) {
+    throw new ShopError({
+      domain: "auth",
+      code: ERROR_CODES.AUTH_REQUIRED,
+      message: "Μη εξουσιοδοτημένη πρόσβαση.",
+      status: 401,
+    });
+  }
+}
+
+const addressInput = z.object({
+  accessToken: z.string().min(1),
+  userId: z.string().uuid(),
+  label: z.string().min(1).max(50).optional(),
+  street: z.string().min(1).max(200),
+  city: z.string().min(1).max(100),
+  zip: z.string().min(1).max(20),
+  isDefault: z.boolean().optional(),
+});
+
 /** Φορτώνει όλες τις διευθύνσεις ενός χρήστη. */
 export const listAddresses = createServerFn({ method: "POST" })
-  .inputValidator((d) => z.object({ userId: z.string().uuid() }).parse(d))
+  .inputValidator((d) =>
+    z.object({ accessToken: z.string().min(1), userId: z.string().uuid() }).parse(d),
+  )
   .handler(async ({ data }) => {
+    await requireOwner(data.accessToken, data.userId);
     const supabase = getSupabaseAdmin();
     const { data: addresses, error } = await supabase
-      .from<Address>("addresses")
+      .from("addresses")
       .select("*")
       .eq("user_id", data.userId)
       .order("is_default", { ascending: false })
@@ -50,20 +74,31 @@ export const listAddresses = createServerFn({ method: "POST" })
         cause: error,
       });
     }
-    return addresses ?? [];
+    return (addresses ?? []) as Address[];
   });
 
 /** Δημιουργεί νέα διεύθυνση. Αν isDefault=true, απενεργοποιεί τις προηγούμενες. */
 export const createAddress = createServerFn({ method: "POST" })
   .inputValidator((d) => addressInput.parse(d))
   .handler(async ({ data }) => {
+    await requireOwner(data.accessToken, data.userId);
     const supabase = getSupabaseAdmin();
     if (data.isDefault) {
       await supabase.from("addresses").update({ is_default: false }).eq("user_id", data.userId);
     }
+    // Explicit snake_case payload — ποτέ spread του raw `data` (που περιέχει
+    // camelCase userId/isDefault/accessToken, στήλες που δεν υπάρχουν στον
+    // πίνακα· το PostgREST θα απέρριπτε το insert).
     const { data: address, error } = await supabase
-      .from<Address>("addresses")
-      .insert({ ...data, user_id: data.userId })
+      .from("addresses")
+      .insert({
+        user_id: data.userId,
+        label: data.label ?? null,
+        street: data.street,
+        city: data.city,
+        zip: data.zip,
+        is_default: data.isDefault ?? false,
+      })
       .select()
       .single();
     if (error) {
@@ -76,42 +111,44 @@ export const createAddress = createServerFn({ method: "POST" })
         cause: error,
       });
     }
-    return address;
+    return address as Address;
   });
 
 /** Ενημερώνει μια υφισταμένη διεύθυνση. */
 export const updateAddress = createServerFn({ method: "POST" })
-  .inputValidator(
-    (d) =>
-      z
-        .object({
-          addressId: z.string().uuid(),
-          userId: z.string().uuid(),
-          label: z.string().min(1).max(50).optional(),
-          street: z.string().min(1).max(200),
-          city: z.string().min(1).max(100),
-          zip: z.string().min(1).max(20),
-          isDefault: z.boolean().optional(),
-        })
-        .parse(d),
+  .inputValidator((d) =>
+    z
+      .object({
+        accessToken: z.string().min(1),
+        addressId: z.string().uuid(),
+        userId: z.string().uuid(),
+        label: z.string().min(1).max(50).optional(),
+        street: z.string().min(1).max(200).optional(),
+        city: z.string().min(1).max(100).optional(),
+        zip: z.string().min(1).max(20).optional(),
+        isDefault: z.boolean().optional(),
+      })
+      .parse(d),
   )
   .handler(async ({ data }) => {
+    await requireOwner(data.accessToken, data.userId);
     const supabase = getSupabaseAdmin();
     if (data.isDefault) {
-      await supabase
-        .from("addresses")
-        .update({ is_default: false })
-        .eq("user_id", data.userId);
+      await supabase.from("addresses").update({ is_default: false }).eq("user_id", data.userId);
     }
+    // Μόνο τα πεδία που δόθηκαν πραγματικά — ποτέ undefined στο update
+    // object, αλλιώς το supabase-js το σειριοποιεί ως null και σβήνει την
+    // υπάρχουσα τιμή της στήλης.
+    const patch: Record<string, unknown> = {};
+    if (data.label !== undefined) patch["label"] = data.label;
+    if (data.street !== undefined) patch["street"] = data.street;
+    if (data.city !== undefined) patch["city"] = data.city;
+    if (data.zip !== undefined) patch["zip"] = data.zip;
+    if (data.isDefault !== undefined) patch["is_default"] = data.isDefault;
+
     const { data: address, error } = await supabase
-      .from<Address>("addresses")
-      .update({
-        label: data.label,
-        street: data.street,
-        city: data.city,
-        zip: data.zip,
-        is_default: data.isDefault,
-      })
+      .from("addresses")
+      .update(patch)
       .eq("id", data.addressId)
       .eq("user_id", data.userId)
       .select()
@@ -126,13 +163,22 @@ export const updateAddress = createServerFn({ method: "POST" })
         cause: error,
       });
     }
-    return address;
+    return address as Address;
   });
 
 /** Διαγράφει μια διεύθυνση. */
 export const deleteAddress = createServerFn({ method: "POST" })
-  .inputValidator((d) => z.object({ addressId: z.string().uuid(), userId: z.string().uuid() }).parse(d))
+  .inputValidator((d) =>
+    z
+      .object({
+        accessToken: z.string().min(1),
+        addressId: z.string().uuid(),
+        userId: z.string().uuid(),
+      })
+      .parse(d),
+  )
   .handler(async ({ data }) => {
+    await requireOwner(data.accessToken, data.userId);
     const supabase = getSupabaseAdmin();
     const { error } = await supabase
       .from("addresses")
@@ -154,8 +200,17 @@ export const deleteAddress = createServerFn({ method: "POST" })
 
 /** Ορίζει προεπιλεγμένη διεύθυνση για τον χρήστη. */
 export const setDefaultAddress = createServerFn({ method: "POST" })
-  .inputValidator((d) => z.object({ addressId: z.string().uuid(), userId: z.string().uuid() }).parse(d))
+  .inputValidator((d) =>
+    z
+      .object({
+        accessToken: z.string().min(1),
+        addressId: z.string().uuid(),
+        userId: z.string().uuid(),
+      })
+      .parse(d),
+  )
   .handler(async ({ data }) => {
+    await requireOwner(data.accessToken, data.userId);
     const supabase = getSupabaseAdmin();
     const { error } = await supabase
       .from("addresses")

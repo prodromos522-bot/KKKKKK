@@ -35,5 +35,10 @@ export function saveOrder(order: Order) {
 }
 
 export function newOrderNumber() {
-  return "SV" + Date.now().toString().slice(-8);
+  // Timestamp slice μόνο μπορεί να συγκρουστεί σε ταυτόχρονες παραγγελίες
+  // (ο πίνακας orders έχει unique constraint στο number) — προσθέτουμε random
+  // suffix ώστε δύο παραγγελίες την ίδια στιγμή να μην πάρουν ποτέ τον ίδιο
+  // αριθμό.
+  const random = Math.random().toString(36).slice(2, 6).toUpperCase();
+  return "SV" + Date.now().toString().slice(-8) + random;
 }

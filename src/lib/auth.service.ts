@@ -12,7 +12,10 @@ import { ShopError, ERROR_CODES, userFacingMessage } from "./errors";
 const anonUrl = import.meta.env["VITE_SUPABASE_URL"] as string | undefined;
 const anonKey = import.meta.env["VITE_SUPABASE_ANON_KEY"] as string | undefined;
 
+let cachedClient: ReturnType<typeof createClient> | null = null;
+
 function getClient() {
+  if (cachedClient) return cachedClient;
   const url = anonUrl;
   const key = anonKey;
   if (!url || !key) {
@@ -23,7 +26,8 @@ function getClient() {
       status: 503,
     });
   }
-  return createClient(url, key, { auth: { persistSession: true } });
+  cachedClient = createClient(url, key, { auth: { persistSession: true } });
+  return cachedClient;
 }
 
 export interface ProfileUpdate {

@@ -13,10 +13,7 @@ import { userFacingMessage } from "@/lib/errors";
 
 export const Route = createFileRoute("/admin")({
   head: () => ({
-    meta: [
-      { title: "Παραγγελίες (διαχείριση) | SERVERA" },
-      { name: "robots", content: "noindex" },
-    ],
+    meta: [{ title: "Παραγγελίες (διαχείριση) | SERVERA" }, { name: "robots", content: "noindex" }],
   }),
   component: AdminPage,
 });
@@ -66,8 +63,7 @@ function AdminPage() {
   const [editingProduct, setEditingProduct] = useState<string | null>(null);
   const [stockValue, setStockValue] = useState("");
 
-  async function loadOrdersFn(e: React.FormEvent) {
-    e.preventDefault();
+  async function loadOrders() {
     setLoading(true);
     setError(null);
     try {
@@ -90,6 +86,11 @@ function AdminPage() {
     } finally {
       setLoading(false);
     }
+  }
+
+  async function loadOrdersFn(e: React.FormEvent) {
+    e.preventDefault();
+    await loadOrders();
   }
 
   async function loadMoreOrders() {
@@ -167,12 +168,7 @@ function AdminPage() {
           className={field}
         />
         {error && <p className="text-sm text-destructive">{error}</p>}
-        <Button
-          type="submit"
-          className="w-full"
-          disabled={loading}
-          aria-busy={loading}
-        >
+        <Button type="submit" className="w-full" disabled={loading} aria-busy={loading}>
           <Lock /> {loading ? "Φόρτωση…" : "Σύνδεση"}
         </Button>
       </form>
@@ -187,10 +183,13 @@ function AdminPage() {
         </h1>
         <div className="flex gap-2 border-b">
           <button
-            onClick={() => setTab("orders")}
+            onClick={() => {
+              setTab("orders");
+              if (orders === null) void loadOrders();
+            }}
             className={cn(
               "border-b-2 px-4 py-2 text-sm font-semibold",
-              tab === "orders" ? "border-foreground" : "border-transparent text-muted-foreground"
+              tab === "orders" ? "border-foreground" : "border-transparent text-muted-foreground",
             )}
           >
             Παραγγελίες
@@ -199,7 +198,9 @@ function AdminPage() {
             onClick={loadInventory}
             className={cn(
               "border-b-2 px-4 py-2 text-sm font-semibold",
-              tab === "inventory" ? "border-foreground" : "border-transparent text-muted-foreground"
+              tab === "inventory"
+                ? "border-foreground"
+                : "border-transparent text-muted-foreground",
             )}
           >
             <Package className="mr-2 size-4" /> Απόθεμα
@@ -211,7 +212,13 @@ function AdminPage() {
       </div>
       {tab === "orders" && (
         <>
-          {orders.length === 0 ? (
+          {orders === null ? (
+            <p className="py-12 text-center text-muted-foreground">
+              <Button variant="outline" onClick={() => void loadOrders()} disabled={loading}>
+                {loading ? "Φόρτωση…" : "Φόρτωση παραγγελιών"}
+              </Button>
+            </p>
+          ) : orders.length === 0 ? (
             <p className="py-12 text-center text-muted-foreground">Καμία παραγγελία ακόμα.</p>
           ) : (
             <>
@@ -224,12 +231,14 @@ function AdminPage() {
                     <div className="flex flex-wrap justify-between gap-2">
                       <p className="font-bold">Παραγγελία {o.number}</p>
                       <p className="text-sm text-muted-foreground">
-                        {o.created_at ? new Date(o.created_at).toLocaleString("el-GR") : "Νέα παραγγελία"}
+                        {o.created_at
+                          ? new Date(o.created_at).toLocaleString("el-GR")
+                          : "Νέα παραγγελία"}
                       </p>
                     </div>
                     <p className="mt-1 text-sm text-muted-foreground">
-                      {(paymentOptions.find((p) => p.id === o.payment)?.label ?? o.payment)} · {o.name} ·{" "}
-                      {o.email} · {o.phone}
+                      {paymentOptions.find((p) => p.id === o.payment)?.label ?? o.payment} ·{" "}
+                      {o.name} · {o.email} · {o.phone}
                     </p>
                     <p className="mt-1 text-sm text-muted-foreground">{o.address}</p>
                     <OrderStatusSelect
@@ -273,7 +282,8 @@ function AdminPage() {
             <h2 className="text-xl font-bold">Απόθεμα Προϊόντων</h2>
             {inventory.filter((i) => i.available <= i.low_stock_threshold).length > 0 && (
               <span className="text-xs bg-destructive/10 text-destructive px-2 py-1 rounded">
-                ⚠️ {inventory.filter((i) => i.available <= i.low_stock_threshold).length} προϊόντα σε χαμηλό απόθεμα
+                ⚠️ {inventory.filter((i) => i.available <= i.low_stock_threshold).length} προϊόντα
+                σε χαμηλό απόθεμα
               </span>
             )}
           </div>
@@ -297,7 +307,9 @@ function AdminPage() {
                   return (
                     <tr key={item.id} className={isLow ? "bg-destructive/5" : ""}>
                       <td className="pb-3">
-                        <div className="font-medium">{item.brand} {item.name}</div>
+                        <div className="font-medium">
+                          {item.brand} {item.name}
+                        </div>
                         <div className="text-xs text-muted-foreground">{item.size}</div>
                       </td>
                       <td className="pb-3 text-muted-foreground">{item.sku ?? "—"}</td>
@@ -314,7 +326,8 @@ function AdminPage() {
                             setStockValue(String(item.stock));
                           }}
                         >
-                          <Edit3 className="mr-1 size-4" />Τροποποίηση
+                          <Edit3 className="mr-1 size-4" />
+                          Τροποποίηση
                         </Button>
                         {editingProduct === item.id && (
                           <div className="mt-2 flex items-end gap-2">
@@ -425,7 +438,12 @@ function OrderStatusSelect({
             aria-label={`Αριθμός αποστολής παραγγελίας ${number}`}
             className="h-9 w-56 rounded-sm border border-input bg-background px-2 text-sm"
           />
-          <Button size="sm" variant="outline" onClick={() => void applyStatus("shipped")} disabled={saving}>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => void applyStatus("shipped")}
+            disabled={saving}
+          >
             Αποθήκευση στοιχείων αποστολής
           </Button>
         </div>

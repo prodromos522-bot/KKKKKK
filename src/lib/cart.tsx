@@ -9,6 +9,7 @@ import {
 } from "react";
 import { getProduct, type Product } from "./products";
 import { computeTotals } from "./pricing";
+import type { ShippingMethod } from "./shipping";
 
 const STORAGE_KEY = "servera-cart-v1";
 
@@ -29,6 +30,8 @@ interface CartContextValue {
   totals: ReturnType<typeof computeTotals>;
   wishlist: string[];
   toggleWish: (id: string) => void;
+  shippingMethod: ShippingMethod;
+  setShippingMethod: (method: ShippingMethod) => void;
 }
 
 const CartContext = createContext<CartContextValue | null>(null);
@@ -38,6 +41,9 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const [wishlist, setWishlist] = useState<string[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [open, setOpen] = useState(false);
+  // Κοινόχρηστη επιλογή τρόπου αποστολής — ώστε το cart sidebar να δείχνει τα
+  // ίδια totals με το checkout αντί να υπολογίζει πάντα με "standard".
+  const [shippingMethod, setShippingMethod] = useState<ShippingMethod>("standard");
 
   useEffect(() => {
     try {
@@ -81,7 +87,11 @@ export function CartProvider({ children }: { children: ReactNode }) {
     const items = raw
       .map((i) => ({ product: getProduct(i.id), qty: i.qty }))
       .filter((i): i is { product: Product; qty: number } => !!i.product);
-    const totals = computeTotals(items.map((i) => ({ price: i.product.price, qty: i.qty })));
+    const totals = computeTotals(
+      items.map((i) => ({ price: i.product.price, qty: i.qty })),
+      "card",
+      shippingMethod,
+    );
     return {
       items,
       count: items.reduce((s, i) => s + i.qty, 0),
@@ -94,8 +104,10 @@ export function CartProvider({ children }: { children: ReactNode }) {
       totals,
       wishlist,
       toggleWish,
+      shippingMethod,
+      setShippingMethod,
     };
-  }, [raw, open, wishlist, add, setQty, remove, clear, toggleWish]);
+  }, [raw, open, wishlist, shippingMethod, add, setQty, remove, clear, toggleWish]);
 
   return <CartContext.Provider value={value}>{children}</CartContext.Provider>;
 }

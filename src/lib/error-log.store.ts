@@ -45,7 +45,10 @@ function persistErrorLog(e: ShopError, context?: Record<string, unknown>): void 
     })
     .then(({ error }: { error: { message: string } | null }) => {
       if (error) {
-        console.error("[error-log.store] αποτυχία αποθήκευσης error log στη Supabase:", error.message);
+        console.error(
+          "[error-log.store] αποτυχία αποθήκευσης error log στη Supabase:",
+          error.message,
+        );
       }
     });
 }
@@ -57,7 +60,15 @@ function persistErrorLog(e: ShopError, context?: Record<string, unknown>): void 
  * σκαλίζει κανείς τα server logs.
  */
 export function logShopError(err: unknown, context?: Record<string, unknown>): void {
-  const e = err instanceof ShopError ? err : toShopError(err, { domain: "api", code: "unknown", message: "unknown" });
-  console.error(`[${e.domain}/${e.code}]`, e.message, context ?? "", e instanceof ShopError ? e.cause : e);
+  const e =
+    err instanceof ShopError
+      ? err
+      : toShopError(err, { domain: "api", code: "unknown", message: "unknown" });
+  console.error(
+    `[${e.domain}/${e.code}]`,
+    e.message,
+    context ?? "",
+    e instanceof ShopError ? e.cause : e,
+  );
   persistErrorLog(e, context);
 }

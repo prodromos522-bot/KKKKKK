@@ -11,7 +11,15 @@ export interface ProductDetail extends Product {
   manufacturerInfo: string | null;
   stock: number | null;
   variants: { id: string; name: string; sku: string; price: number | null; stock: number }[];
-  reviewItems: { id: string; reviewerName: string; rating: number; title: string | null; body: string; verifiedPurchase: boolean; createdAt: string }[];
+  reviewItems: {
+    id: string;
+    reviewerName: string;
+    rating: number;
+    title: string | null;
+    body: string;
+    verifiedPurchase: boolean;
+    createdAt: string;
+  }[];
   relatedProducts: Product[];
   dataSource: "supabase" | "legacy";
   canAddToCart: boolean;
@@ -47,22 +55,50 @@ export const getProductDetail = createServerFn({ method: "GET" })
       return legacy ? legacyDetail(legacy) : null;
     }
 
-    const [imageResult, variantResult, reviewResult, stockResult, relatedResult] = await Promise.all([
-      supabase.from("product_images").select("image_url, storage_path, alt_text, is_primary, sort_order")
-        .eq("product_id", data.id).order("sort_order", { ascending: true }),
-      supabase.from("product_variants").select("id, name, sku, price, stock")
-        .eq("product_id", data.id).eq("active", true).order("sort_order", { ascending: true }),
-      supabase.from("product_reviews").select("id, reviewer_name, rating, title, body, verified_purchase, created_at")
-        .eq("product_id", data.id).eq("status", "approved").order("created_at", { ascending: false }).limit(50),
-      supabase.from("inventory").select("stock, reserved").eq("product_id", data.id).maybeSingle(),
-      supabase.from("products").select("id, brand, name, description, size_label, price, original_price, category_slugs, product_images(image_url, storage_path, sort_order)")
-        .eq("active", true).neq("id", data.id).limit(40),
-    ]);
+    const [imageResult, variantResult, reviewResult, stockResult, relatedResult] =
+      await Promise.all([
+        supabase
+          .from("product_images")
+          .select("image_url, storage_path, alt_text, is_primary, sort_order")
+          .eq("product_id", data.id)
+          .order("sort_order", { ascending: true }),
+        supabase
+          .from("product_variants")
+          .select("id, name, sku, price, stock")
+          .eq("product_id", data.id)
+          .eq("active", true)
+          .order("sort_order", { ascending: true }),
+        supabase
+          .from("product_reviews")
+          .select("id, reviewer_name, rating, title, body, verified_purchase, created_at")
+          .eq("product_id", data.id)
+          .eq("status", "approved")
+          .order("created_at", { ascending: false })
+          .limit(50),
+        supabase
+          .from("inventory")
+          .select("stock, reserved")
+          .eq("product_id", data.id)
+          .maybeSingle(),
+        supabase
+          .from("products")
+          .select(
+            "id, brand, name, description, size_label, price, original_price, category_slugs, product_images(image_url, storage_path, sort_order)",
+          )
+          .eq("active", true)
+          .neq("id", data.id)
+          .limit(40),
+      ]);
 
     const images = (imageResult.data ?? [])
-      .map((image) => image.image_url || (image.storage_path
-        ? supabase.storage.from("product-images").getPublicUrl(image.storage_path).data.publicUrl
-        : null))
+      .map(
+        (image) =>
+          image.image_url ||
+          (image.storage_path
+            ? supabase.storage.from("product-images").getPublicUrl(image.storage_path).data
+                .publicUrl
+            : null),
+      )
       .filter((url): url is string => Boolean(url));
 
     const reviews = reviewResult.data ?? [];
@@ -85,34 +121,62 @@ export const getProductDetail = createServerFn({ method: "GET" })
     };
 
     const related = (relatedResult.data ?? [])
-      .filter((item) => item.brand === row.brand ||
-        (Array.isArray(item.category_slugs) && item.category_slugs.some((slug: string) => categories.includes(slug))))
+      .filter(
+        (item) =>
+          item.brand === row.brand ||
+          (Array.isArray(item.category_slugs) &&
+            item.category_slugs.some((slug: string) => categories.includes(slug))),
+      )
       .slice(0, 10)
       .map((item) => ({
-        id: item.id, brand: item.brand, name: item.name, desc: item.description ?? "",
-        size: item.size_label ?? "", price: Number(item.price),
+        id: item.id,
+        brand: item.brand,
+        name: item.name,
+        desc: item.description ?? "",
+        size: item.size_label ?? "",
+        price: Number(item.price),
         oldPrice: item.original_price == null ? undefined : Number(item.original_price),
-        rating: 0, reviews: 0,
-        image: ((item.product_images ?? []).sort((a: any, b: any) => a.sort_order - b.sort_order)[0]?.image_url
-          || (() => { const path = (item.product_images ?? []).sort((a: any, b: any) => a.sort_order - b.sort_order)[0]?.storage_path; return path ? supabase.storage.from("product-images").getPublicUrl(path).data.publicUrl : ""; })()),
+        rating: 0,
+        reviews: 0,
+        image:
+          (item.product_images ?? []).sort((a: any, b: any) => a.sort_order - b.sort_order)[0]
+            ?.image_url ||
+          (() => {
+            const path = (item.product_images ?? []).sort(
+              (a: any, b: any) => a.sort_order - b.sort_order,
+            )[0]?.storage_path;
+            return path
+              ? supabase.storage.from("product-images").getPublicUrl(path).data.publicUrl
+              : "";
+          })(),
         categories: item.category_slugs ?? [],
       }));
 
     return {
       ...product,
-      images: images.length ? images : (product.image ? [product.image] : []),
-      specifications: row.specifications && typeof row.specifications === "object" ? row.specifications : {},
+      images: images.length ? images : product.image ? [product.image] : [],
+      specifications:
+        row.specifications && typeof row.specifications === "object" ? row.specifications : {},
       ingredients: row.ingredients ?? null,
       usageInstructions: row.usage_instructions ?? null,
       manufacturerInfo: row.manufacturer_info ?? null,
-      stock: stockResult.data ? Math.max(0, Number(stockResult.data.stock) - Number(stockResult.data.reserved)) : null,
+      stock: stockResult.data
+        ? Math.max(0, Number(stockResult.data.stock) - Number(stockResult.data.reserved))
+        : null,
       variants: (variantResult.data ?? []).map((variant) => ({
-        id: variant.id, name: variant.name, sku: variant.sku,
-        price: variant.price == null ? null : Number(variant.price), stock: Number(variant.stock),
+        id: variant.id,
+        name: variant.name,
+        sku: variant.sku,
+        price: variant.price == null ? null : Number(variant.price),
+        stock: Number(variant.stock),
       })),
       reviewItems: reviews.map((review) => ({
-        id: review.id, reviewerName: review.reviewer_name, rating: Number(review.rating),
-        title: review.title, body: review.body, verifiedPurchase: review.verified_purchase,
+        id: review.id,
+        reviewerName: review.reviewer_name,
+        rating: Number(review.rating),
+        title: review.title,
+        body: review.body,
+        verifiedPurchase: review.verified_purchase,
         createdAt: review.created_at,
       })),
       relatedProducts: related,

@@ -12,10 +12,7 @@ import { authService } from "@/lib/auth.service";
 import { userFacingMessage } from "@/lib/errors";
 import { paymentOptions } from "@/lib/payments";
 import { computeTotals, formatPrice, type PaymentMethod } from "@/lib/pricing";
-import {
-  SHIPPING_OPTIONS,
-  type ShippingMethod,
-} from "@/lib/shipping";
+import { SHIPPING_OPTIONS } from "@/lib/shipping";
 import { checkCartStock, reserveCart, releaseCart } from "@/lib/inventory.functions";
 import { cn } from "@/lib/utils";
 
@@ -42,9 +39,12 @@ const field =
   "h-11 w-full rounded-sm border border-input bg-background px-3 text-sm outline-none focus:border-foreground";
 
 function CheckoutPage() {
-  const { items, clear } = useCart();
+  // shippingMethod/setShippingMethod ζουν πλέον στο CartContext (κοινόχρηστα
+  // με το cart sidebar) αντί για local state εδώ — έτσι το sidebar δείχνει
+  // πάντα τα ίδια totals με το checkout, ακόμη κι αν ο πελάτης διαλέξει
+  // express.
+  const { items, clear, shippingMethod, setShippingMethod } = useCart();
   const [payment, setPayment] = useState<PaymentMethod>("card");
-  const [shippingMethod, setShippingMethod] = useState<ShippingMethod>("standard");
   const [done, setDone] = useState<{ number: string; email: string; total: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [userId, setUserId] = useState<string | undefined>(undefined);
@@ -54,7 +54,10 @@ function CheckoutPage() {
   // του (user_id) ώστε να εμφανίζεται στο "Οι παραγγελίες μου" από
   // οποιαδήποτε συσκευή. Guest checkout δουλεύει κανονικά χωρίς αυτό.
   useEffect(() => {
-    authService.getUser().then((u) => setUserId(u?.id)).catch(() => setUserId(undefined));
+    authService
+      .getUser()
+      .then((u) => setUserId(u?.id))
+      .catch(() => setUserId(undefined));
   }, []);
   const totals = computeTotals(
     items.map((i) => ({ price: i.product.price, qty: i.qty })),
@@ -193,7 +196,10 @@ function CheckoutPage() {
     >
       <div className="space-y-10">
         {error && (
-          <p className="rounded-sm border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive" role="alert">
+          <p
+            className="rounded-sm border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive"
+            role="alert"
+          >
             {error}
           </p>
         )}
@@ -252,10 +258,11 @@ function CheckoutPage() {
                 key={o.id}
                 className={cn(
                   "flex items-center gap-4 rounded-sm border p-4 transition",
-                  o.soon
-                    ? "cursor-not-allowed opacity-60"
-                    : "cursor-pointer",
-                  !o.soon && (payment === o.id ? "border-foreground bg-surface" : "hover:border-foreground/40"),
+                  o.soon ? "cursor-not-allowed opacity-60" : "cursor-pointer",
+                  !o.soon &&
+                    (payment === o.id
+                      ? "border-foreground bg-surface"
+                      : "hover:border-foreground/40"),
                 )}
               >
                 <input
@@ -328,9 +335,7 @@ function CheckoutPage() {
                 <div className="flex-1">
                   <div className="flex justify-between">
                     <span className="font-medium">{opt.label}</span>
-                    <span>
-                      {isFree ? "Δωρεάν" : formatPrice(effectiveCost)}
-                    </span>
+                    <span>{isFree ? "Δωρεάν" : formatPrice(effectiveCost)}</span>
                   </div>
                   <span className="text-xs text-muted-foreground">{opt.note}</span>
                 </div>

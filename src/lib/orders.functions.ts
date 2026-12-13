@@ -4,18 +4,25 @@ import { getProduct } from "./products";
 import { computeTotals, type PaymentMethod } from "./pricing";
 import { getSupabaseAdmin } from "./supabase.server";
 import { paymentService } from "./payment.service";
-import { assertStockDb, decrementStockDb, lowStockIdsDb, LOW_STOCK_THRESHOLD } from "./inventory.store";
+import {
+  assertStockDb,
+  decrementStockDb,
+  lowStockIdsDb,
+  LOW_STOCK_THRESHOLD,
+} from "./inventory.store";
 import { ShopError, ERROR_CODES, requireAdminPassword } from "./errors";
 import { logShopError } from "./error-log.store";
-import { assertTransition, ORDER_STATUSES, STATUS_AFTER_PAYMENT, STATUS_INITIAL, type OrderStatus } from "./order-status";
+import {
+  assertTransition,
+  ORDER_STATUSES,
+  STATUS_AFTER_PAYMENT,
+  STATUS_INITIAL,
+  type OrderStatus,
+} from "./order-status";
 import type { ShippingMethod } from "./shipping";
 import { sendNotification, type NotificationKind } from "./notification.service";
 
-const PAYMENT_METHODS = [
-  "card",
-  "paypal",
-  "bank",
-] as const;
+const PAYMENT_METHODS = ["card", "paypal", "bank"] as const;
 
 const orderInput = z.object({
   number: z.string().min(1).max(20),
@@ -33,9 +40,14 @@ const orderInput = z.object({
     .min(1)
     .max(100),
   /** PayPal order id — ο server εκτελεί το capture αφού αποθηκεύσει pending order. */
-  paymentIntentId: z.string().regex(/^[A-Za-z0-9_-]{8,64}$/).optional(),
+  paymentIntentId: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{8,64}$/)
+    .optional(),
   /** Μέθοδος αποστολής (standard | express) */
-  shippingMethod: z.enum(["standard", "express"]).default("standard") as z.ZodType<ShippingMethod | undefined>,
+  shippingMethod: z.enum(["standard", "express"]).default("standard") as z.ZodType<
+    ShippingMethod | undefined
+  >,
   /** Supabase auth user id — μόνο αν ο πελάτης ήταν συνδεδεμένος. Guest checkout = χωρίς αυτό. */
   userId: z.string().uuid().optional(),
 });
@@ -122,7 +134,10 @@ export const saveOrderServer = createServerFn({ method: "POST" })
         status: "created",
       });
       if (attemptError) {
-        logShopError(attemptError, { stage: "saveOrderServer.paymentAttempt", number: data.number });
+        logShopError(attemptError, {
+          stage: "saveOrderServer.paymentAttempt",
+          number: data.number,
+        });
         throw new ShopError({
           domain: "payment",
           code: ERROR_CODES.PAYMENT_PROVIDER_FAILED,
@@ -132,7 +147,11 @@ export const saveOrderServer = createServerFn({ method: "POST" })
         });
       }
 
-      const result = await paymentService.capturePayment(data.payment as PaymentMethod, data.paymentIntentId!, totals.total);
+      const result = await paymentService.capturePayment(
+        data.payment as PaymentMethod,
+        data.paymentIntentId!,
+        totals.total,
+      );
       if (
         !result.ok ||
         !result.transactionId ||
@@ -159,7 +178,11 @@ export const saveOrderServer = createServerFn({ method: "POST" })
         .eq("order_number", data.number)
         .eq("provider_intent_id", data.paymentIntentId);
       if (paymentUpdateError) {
-        logShopError(paymentUpdateError, { stage: "saveOrderServer.paymentRecord", number: data.number, captureId });
+        logShopError(paymentUpdateError, {
+          stage: "saveOrderServer.paymentRecord",
+          number: data.number,
+          captureId,
+        });
       }
 
       const { error: paidUpdateError } = await supabase
@@ -167,11 +190,16 @@ export const saveOrderServer = createServerFn({ method: "POST" })
         .update({ status: STATUS_AFTER_PAYMENT, paypal_capture_id: captureId })
         .eq("number", data.number);
       if (paidUpdateError) {
-        logShopError(paidUpdateError, { stage: "saveOrderServer.markPaid", number: data.number, captureId });
+        logShopError(paidUpdateError, {
+          stage: "saveOrderServer.markPaid",
+          number: data.number,
+          captureId,
+        });
         throw new ShopError({
           domain: "order",
           code: ERROR_CODES.ORDER_SAVE_FAILED,
-          message: "Η πληρωμή ολοκληρώθηκε και καταγράφηκε, αλλά η ενημέρωση της παραγγελίας εκκρεμεί. Επικοινωνήστε με την υποστήριξη.",
+          message:
+            "Η πληρωμή ολοκληρώθηκε και καταγράφηκε, αλλά η ενημέρωση της παραγγελίας εκκρεμεί. Επικοινωνήστε με την υποστήριξη.",
           status: 500,
           cause: paidUpdateError,
         });
@@ -193,12 +221,19 @@ export const saveOrderServer = createServerFn({ method: "POST" })
     await decrementStockDb(items);
 
     // 5. Low-stock ειδοποίηση admin (email μέσω notification service).
-    for (const id of await lowStockIdsDb()) {
-      await sendNotification("low-stock", "admin", {
-        productId: id,
-        threshold: LOW_STOCK_THRESHOLD,
-        orderNumber: data.number,
-      });
+    // Σε try/catch: η παραγγελία έχει ήδη αποθηκευτεί και πληρωθεί επιτυχώς —
+    // μια αποτυχία αποστολής ειδοποίησης δεν πρέπει να πετάξει σφάλμα στον
+    // πελάτη.
+    try {
+      for (const id of await lowStockIdsDb()) {
+        await sendNotification("low-stock", "admin", {
+          productId: id,
+          threshold: LOW_STOCK_THRESHOLD,
+          orderNumber: data.number,
+        });
+      }
+    } catch (err) {
+      logShopError(err, { stage: "saveOrderServer.lowStockNotification", number: data.number });
     }
 
     // 6. Email επιβεβαίωσης παραγγελίας στον πελάτη. Αν αποτύχει, η
@@ -284,7 +319,8 @@ export const updateOrderStatus = createServerFn({ method: "POST" })
           throw new ShopError({
             domain: "payment",
             code: ERROR_CODES.PAYMENT_PROVIDER_FAILED,
-            message: "Η επιστροφή χρημάτων απέτυχε στο PayPal. Η κατάσταση της παραγγελίας ΔΕΝ άλλαξε.",
+            message:
+              "Η επιστροφή χρημάτων απέτυχε στο PayPal. Η κατάσταση της παραγγελίας ΔΕΝ άλλαξε.",
             status: 502,
           });
         }
@@ -307,20 +343,26 @@ export const updateOrderStatus = createServerFn({ method: "POST" })
       });
     }
 
-    // Email ενημέρωσης αποστολής αν η κατάσταση είναι shipped.
+    // Email ενημέρωσης αποστολής αν η κατάσταση είναι shipped. Επαναχρησιμοποιεί
+    // το ήδη υπάρχον `supabase` instance αντί να δημιουργεί ένα δεύτερο, και
+    // τυλίγεται σε try/catch ώστε μια αποτυχία ειδοποίησης να μην σπάσει την
+    // ήδη επιτυχημένη ενημέρωση κατάστασης.
     if (data.status === "shipped") {
-      const supabase2 = getSupabaseAdmin();
-      const { data: order } = await supabase2
-        .from("orders")
-        .select("email, number, tracking_number, carrier")
-        .eq("number", data.number)
-        .single();
-      if (order) {
-        await sendNotification("shipping-update", order.email, {
-          orderNumber: order.number,
-          trackingNumber: order.tracking_number,
-          carrier: order.carrier,
-        });
+      try {
+        const { data: order } = await supabase
+          .from("orders")
+          .select("email, number, tracking_number, carrier")
+          .eq("number", data.number)
+          .single();
+        if (order) {
+          await sendNotification("shipping-update", order.email, {
+            orderNumber: order.number,
+            trackingNumber: order.tracking_number,
+            carrier: order.carrier,
+          });
+        }
+      } catch (err) {
+        logShopError(err, { stage: "updateOrderStatus.shippingNotification", number: data.number });
       }
     }
 
@@ -363,7 +405,11 @@ export const listOrders = createServerFn({ method: "POST" })
     const supabase = getSupabaseAdmin();
     const from = data.page * ORDERS_PAGE_SIZE;
     const to = from + ORDERS_PAGE_SIZE - 1;
-    const { data: orders, error, count } = await supabase
+    const {
+      data: orders,
+      error,
+      count,
+    } = await supabase
       .from("orders")
       .select("*", { count: "exact" })
       .order("created_at", { ascending: false })
@@ -395,9 +441,23 @@ export const listOrders = createServerFn({ method: "POST" })
  * scope — προέρχεται από το δικό του Supabase session στον browser).
  */
 export const listMyOrders = createServerFn({ method: "POST" })
-  .inputValidator((d) => z.object({ userId: z.string().uuid() }).parse(d))
+  .inputValidator((d) =>
+    z.object({ accessToken: z.string().min(1), userId: z.string().uuid() }).parse(d),
+  )
   .handler(async ({ data }) => {
     const supabase = getSupabaseAdmin();
+    // Επαληθεύουμε ότι το accessToken ανήκει πράγματι στον userId που ζητήθηκε
+    // — χωρίς αυτό, οποιοσδήποτε γνώριζε το UUID ενός πελάτη μπορούσε να
+    // διαβάσει τις παραγγελίες του (ίδιο IDOR pattern με το addresses.ts).
+    const { data: authData, error: authError } = await supabase.auth.getUser(data.accessToken);
+    if (authError || !authData?.user || authData.user.id !== data.userId) {
+      throw new ShopError({
+        domain: "auth",
+        code: ERROR_CODES.UNAUTHORIZED,
+        message: "Unauthorized",
+        status: 401,
+      });
+    }
     const { data: orders, error } = await supabase
       .from("orders")
       .select("*")

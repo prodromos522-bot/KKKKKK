@@ -79,7 +79,11 @@ export function userFacingMessage(err: unknown): string {
   // auth, admin κλπ) ποτέ δεν έφταναν στον χρήστη, που έβλεπε πάντα το γενικό
   // μήνυμα. Εδώ εμπιστευόμαστε το `.message` οποιουδήποτε Error, εκτός αν
   // μοιάζει με ακατέργαστο τεχνικό σφάλμα (βλ. UNSAFE_MESSAGE_PATTERNS).
-  if (err instanceof Error && err.message && !UNSAFE_MESSAGE_PATTERNS.some((p) => p.test(err.message))) {
+  if (
+    err instanceof Error &&
+    err.message &&
+    !UNSAFE_MESSAGE_PATTERNS.some((p) => p.test(err.message))
+  ) {
     return err.message;
   }
   // Ποτέ μην εκθέτεις internals (stack, provider responses).
@@ -88,8 +92,16 @@ export function userFacingMessage(err: unknown): string {
 
 /** Log με ενιαία μορφή, ώστε τα logs να ομαδοποιούνται ανά domain/κωδικό. */
 export function logShopError(err: unknown, context?: Record<string, unknown>) {
-  const e = err instanceof ShopError ? err : toShopError(err, { domain: "api", code: "unknown", message: "unknown" });
-  console.error(`[${e.domain}/${e.code}]`, e.message, context ?? "", e instanceof ShopError ? e.cause : e);
+  const e =
+    err instanceof ShopError
+      ? err
+      : toShopError(err, { domain: "api", code: "unknown", message: "unknown" });
+  console.error(
+    `[${e.domain}/${e.code}]`,
+    e.message,
+    context ?? "",
+    e instanceof ShopError ? e.cause : e,
+  );
 }
 
 // Σταθεροί κωδικοί — όποιος κώδικας γράφεται νέος μπαίνει κι εδώ.
@@ -160,7 +172,12 @@ export function requireAdminPassword(password: string) {
       const lockMs = Math.min(ADMIN_MAX_LOCK_MS, ADMIN_BASE_LOCK_MS * 2 ** extra);
       ADMIN_AUTH_STATE.lockUntil = now + lockMs;
     }
-    throw new ShopError({ domain: "api", code: ERROR_CODES.UNAUTHORIZED, message: "Unauthorized", status: 401 });
+    throw new ShopError({
+      domain: "api",
+      code: ERROR_CODES.UNAUTHORIZED,
+      message: "Unauthorized",
+      status: 401,
+    });
   }
 
   // Επιτυχημένη σύνδεση — μηδενισμός μετρητή.

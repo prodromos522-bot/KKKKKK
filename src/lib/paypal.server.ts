@@ -3,10 +3,11 @@
 // are set. Set PAYPAL_ENV="live" once you're ready to take real money; it defaults
 // to PayPal's sandbox so a missing/forgotten env var can't accidentally charge a
 // real card.
-const PAYPAL_API_BASE =
-  process.env["PAYPAL_ENV"] === "live"
+function getApiBase(): string {
+  return process.env["PAYPAL_ENV"] === "live"
     ? "https://api-m.paypal.com"
     : "https://api-m.sandbox.paypal.com";
+}
 
 interface CachedToken {
   token: string;
@@ -22,7 +23,7 @@ async function getAccessToken(): Promise<string> {
 
   if (cachedToken && cachedToken.expiresAt > Date.now()) return cachedToken.token;
 
-  const res = await fetch(`${PAYPAL_API_BASE}/v1/oauth2/token`, {
+  const res = await fetch(`${getApiBase()}/v1/oauth2/token`, {
     method: "POST",
     headers: {
       // btoa, not Buffer: this also runs on the Cloudflare Workers runtime.
@@ -44,7 +45,7 @@ async function getAccessToken(): Promise<string> {
 
 export async function paypal<T = unknown>(path: string, init: RequestInit = {}): Promise<T> {
   const token = await getAccessToken();
-  const res = await fetch(`${PAYPAL_API_BASE}${path}`, {
+  const res = await fetch(`${getApiBase()}${path}`, {
     ...init,
     headers: {
       Authorization: `Bearer ${token}`,

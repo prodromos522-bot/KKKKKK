@@ -8,7 +8,10 @@ export const Route = createFileRoute("/reset-password")({
   head: () => ({
     meta: [
       { title: "Επαναφορά κωδικού | SERVERA" },
-      { name: "description", content: "Ορίστε νέο κωδικό πρόσβασης για τον λογαριασμό σας στο SERVERA." },
+      {
+        name: "description",
+        content: "Ορίστε νέο κωδικό πρόσβασης για τον λογαριασμό σας στο SERVERA.",
+      },
       { name: "robots", content: "noindex" },
     ],
   }),

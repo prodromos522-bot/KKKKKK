@@ -7,7 +7,13 @@ import { formatPrice } from "@/lib/pricing";
 import { authService } from "@/lib/auth.service";
 import { userFacingMessage } from "@/lib/errors";
 import { STATUS_LABELS, type OrderStatus } from "@/lib/order-status";
-import { listAddresses, createAddress, deleteAddress, setDefaultAddress, type Address } from "@/lib/addresses";
+import {
+  listAddresses,
+  createAddress,
+  deleteAddress,
+  setDefaultAddress,
+  type Address,
+} from "@/lib/addresses";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -31,28 +37,31 @@ const field =
 type Tab = "orders" | "profile" | "addresses";
 
 function AccountPage() {
-  const [session, setSession] = useState<{ id: string; email: string; name?: string } | null>(null);
+  const [session, setSession] = useState<{
+    id: string;
+    email: string;
+    name?: string;
+    accessToken: string;
+  } | null>(null);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<Tab>("orders");
   const [addresses, setAddresses] = useState<Address[]>([]);
   const [addressLoading, setAddressLoading] = useState(false);
-  const [showAddressForm, setShowAddressForm] = useState(false);
-  const [newAddress, setNewAddress] = useState({
-    label: "",
-    street: "",
-    city: "",
-    zip: "",
-    isDefault: false,
-  });
 
   useEffect(() => {
-    authService.getUser().then((u) => {
+    authService.getSession().then((s) => {
+      const u = s?.user;
+      const fullName = (u?.user_metadata as { full_name?: string } | undefined)?.full_name;
       setSession(
-        u
+        u && s?.access_token
           ? {
               id: u.id,
-              email: u.email,
-              name: (u.user_metadata as { full_name?: string })?.full_name,
+              email: u.email ?? "",
+              // exactOptionalPropertyTypes: `name` πρέπει να παραλείπεται
+              // εντελώς όταν δεν υπάρχει πλήρες όνομα, όχι να οριστεί ρητά σε
+              // undefined.
+              ...(fullName ? { name: fullName } : {}),
+              accessToken: s.access_token,
             }
           : null,
       );
@@ -63,7 +72,7 @@ function AccountPage() {
   useEffect(() => {
     if (session) {
       setAddressLoading(true);
-      listAddresses({ data: { userId: (session as { id?: string }).id ?? "" } })
+      listAddresses({ data: { accessToken: session.accessToken, userId: session.id } })
         .then((addr) => setAddresses(addr))
         .catch(() => setAddresses([]))
         .finally(() => setAddressLoading(false));
@@ -71,7 +80,9 @@ function AccountPage() {
   }, [session]);
 
   if (loading) {
-    return <div className="mx-auto max-w-md px-4 py-24 text-center text-muted-foreground">Φόρτωση…</div>;
+    return (
+      <div className="mx-auto max-w-md px-4 py-24 text-center text-muted-foreground">Φόρτωση…</div>
+    );
   }
 
   if (!session) {
@@ -111,7 +122,13 @@ function AccountPage() {
         ))}
       </div>
 
-      {tab === "orders" ? <OrdersList userId={session.id} /> : tab === "profile" ? <ProfileForm email={session.email} /> : <AddressesSection session={session} addresses={addresses} loading={addressLoading} />}
+      {tab === "orders" ? (
+        <OrdersList userId={session.id} accessToken={session.accessToken} />
+      ) : tab === "profile" ? (
+        <ProfileForm email={session.email} />
+      ) : (
+        <AddressesSection session={session} addresses={addresses} loading={addressLoading} />
+      )}
     </div>
   );
 }
@@ -135,7 +152,7 @@ function fromServerRow(row: Record<string, unknown>): Order {
   };
 }
 
-function OrdersList({ userId }: { userId: string }) {
+function OrdersList({ userId, accessToken }: { userId: string; accessToken: string }) {
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -146,7 +163,7 @@ function OrdersList({ userId }: { userId: string }) {
     // είναι η "αλήθεια" (φαίνονται από οποιαδήποτε συσκευή), το localStorage
     // είναι μόνο εφεδρικό αν η κλήση αποτύχει (π.χ. Supabase δεν έχει ρυθμιστεί).
     setOrders(local);
-    listMyOrders({ data: { userId } })
+    listMyOrders({ data: { accessToken, userId } })
       .then((rows) => {
         if (rows.length > 0) {
           const server = rows.map(fromServerRow);
@@ -161,7 +178,7 @@ function OrdersList({ userId }: { userId: string }) {
         /* localStorage fallback already shown */
       })
       .finally(() => setLoading(false));
-  }, [userId]);
+  }, [userId, accessToken]);
 
   if (loading && orders.length === 0) {
     return <p className="py-12 text-center text-muted-foreground">Φόρτωση παραγγελιών…</p>;
@@ -182,7 +199,9 @@ function OrdersList({ userId }: { userId: string }) {
         <li key={o.number} className="rounded-sm border p-5">
           <div className="flex flex-wrap justify-between gap-2">
             <p className="font-bold">Παραγγελία {o.number}</p>
-            <p className="text-sm text-muted-foreground">{new Date(o.date).toLocaleString("el-GR")}</p>
+            <p className="text-sm text-muted-foreground">
+              {new Date(o.date).toLocaleString("el-GR")}
+            </p>
           </div>
           <p className="mt-1 text-sm text-muted-foreground">
             {paymentOptions.find((p) => p.id === o.payment)?.label} · {o.address}
@@ -231,7 +250,13 @@ function ProfileForm({ email }: { email: string }) {
         }
       }}
     >
-      <input type="email" value={email} disabled aria-label="Email" className={cn(field, "opacity-60")} />
+      <input
+        type="email"
+        value={email}
+        disabled
+        aria-label="Email"
+        className={cn(field, "opacity-60")}
+      />
       <input
         value={fullName}
         onChange={(e) => setFullName(e.target.value)}
@@ -303,7 +328,11 @@ function AuthForms({ onSignedIn }: { onSignedIn: () => void }) {
   return (
     <form onSubmit={submit} className="mx-auto max-w-sm space-y-4 px-4 py-16">
       <h1 className="text-2xl font-extrabold">
-        {mode === "login" ? "Σύνδεση" : mode === "register" ? "Δημιουργία λογαριασμού" : "Επαναφορά κωδικού"}
+        {mode === "login"
+          ? "Σύνδεση"
+          : mode === "register"
+            ? "Δημιουργία λογαριασμού"
+            : "Επαναφορά κωδικού"}
       </h1>
       {mode === "register" && (
         <input
@@ -397,7 +426,7 @@ function AddressesSection({
   addresses,
   loading,
 }: {
-  session: { id: string; email: string; name?: string } | null;
+  session: { id: string; email: string; name?: string; accessToken: string } | null;
   addresses: Address[];
   loading: boolean;
 }) {
@@ -411,16 +440,21 @@ function AddressesSection({
   });
   const [saving, setSaving] = useState(false);
 
-  if (!session) return <p className="text-center py-12">Συνδεθείτε για να δείτε τις διευθύνσεις σας.</p>;
-  if (loading)
-    return <div className="text-center py-12">Φόρτωση διευθύνσεων…</div>;
+  if (!session)
+    return <p className="text-center py-12">Συνδεθείτε για να δείτε τις διευθύνσεις σας.</p>;
+  if (loading) return <div className="text-center py-12">Φόρτωση διευθύνσεων…</div>;
+
+  // Local alias ώστε το TS narrowing του `if (!session) return` παραπάνω να
+  // ισχύει και μέσα στα nested closures handleSave/handleDelete/handleSetDefault
+  // (οι closures δεν "βλέπουν" αυτόματα τη στένωση ενός prop).
+  const activeSession = session;
 
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
     setSaving(true);
     try {
       await createAddress({
-        data: { userId: session.id, ...formData },
+        data: { accessToken: activeSession.accessToken, userId: activeSession.id, ...formData },
       });
       setShowForm(false);
       setFormData({ label: "", street: "", city: "", zip: "", isDefault: false });
@@ -435,7 +469,9 @@ function AddressesSection({
   async function handleDelete(addressId: string) {
     if (!confirm("Θα θέλατε να διαγράψετε αυτήν τη διεύθυνση;")) return;
     try {
-      await deleteAddress({ data: { addressId, userId: session.id } });
+      await deleteAddress({
+        data: { accessToken: activeSession.accessToken, addressId, userId: activeSession.id },
+      });
       window.location.reload();
     } catch {
       // error handled
@@ -444,7 +480,9 @@ function AddressesSection({
 
   async function handleSetDefault(addressId: string) {
     try {
-      await setDefaultAddress({ data: { addressId, userId: session.id } });
+      await setDefaultAddress({
+        data: { accessToken: activeSession.accessToken, addressId, userId: activeSession.id },
+      });
       window.location.reload();
     } catch {
       // error handled
@@ -455,12 +493,7 @@ function AddressesSection({
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <h2 className="text-xl font-bold">Οι διευθύνσεις μου</h2>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => setShowForm(true)}
-          disabled={saving}
-        >
+        <Button variant="outline" size="sm" onClick={() => setShowForm(true)} disabled={saving}>
           {saving ? "…" : "Νέα διεύθυνση"}
         </Button>
       </div>
@@ -564,4 +597,3 @@ function AddressesSection({
     </div>
   );
 }
-

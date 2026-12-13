@@ -5,7 +5,9 @@ import { CatalogSidebar } from "@/components/shop/CatalogSidebar";
 import { searchCatalog, facetsFor, autocomplete, type SortKey } from "@/lib/catalog";
 
 export const Route = createFileRoute("/search")({
-  validateSearch: (s: Record<string, unknown>): {
+  validateSearch: (
+    s: Record<string, unknown>,
+  ): {
     q?: string | undefined;
     brand?: string[] | undefined;
     sort?: string | undefined;
@@ -40,11 +42,18 @@ function SearchPage() {
   const [query, setQuery] = useState(q);
   const [showSuggestions, setShowSuggestions] = useState(false);
 
+  // Έλεγχος εγκυρότητας πριν το Number(max) — ένα μη αριθμητικό query param
+  // (π.χ. ?max=abc) έδινε NaN που έσπαγε σιωπηλά το φίλτρο τιμής (κάθε
+  // σύγκριση με NaN είναι false, άρα 0 αποτελέσματα χωρίς κανένα μήνυμα).
+  const parsedMax = max !== undefined ? Number(max) : undefined;
+  const validMax =
+    parsedMax !== undefined && Number.isFinite(parsedMax) && parsedMax >= 0 ? parsedMax : undefined;
+
   const filters = {
     q,
     brand: brand ?? [],
     sort: (sort as SortKey | undefined) ?? "relevance",
-    maxPrice: max ? Number(max) : undefined,
+    ...(validMax !== undefined ? { maxPrice: validMax } : {}),
   };
   const results = searchCatalog(filters);
   const facets = facetsFor(results);
@@ -123,7 +132,9 @@ function SearchPage() {
           {results.length === 0 ? (
             <div className="py-16 text-center">
               <p className="text-muted-foreground">
-                {q ? "Δεν βρέθηκαν προϊόντα. Δοκιμάστε άλλη λέξη ή αίρεστε φίλτρα." : "Γράψτε προϊόν ή brand στο πεδίο αναζήτησης."}
+                {q
+                  ? "Δεν βρέθηκαν προϊόντα. Δοκιμάστε άλλη λέξη ή αίρεστε φίλτρα."
+                  : "Γράψτε προϊόν ή brand στο πεδίο αναζήτησης."}
               </p>
               <Link
                 to="/category/$slug"

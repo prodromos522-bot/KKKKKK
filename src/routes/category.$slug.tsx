@@ -5,7 +5,9 @@ import { getCategory } from "@/lib/products";
 import { searchCatalog, facetsFor, type SortKey } from "@/lib/catalog";
 
 export const Route = createFileRoute("/category/$slug")({
-  validateSearch: (s: Record<string, unknown>): {
+  validateSearch: (
+    s: Record<string, unknown>,
+  ): {
     brand?: string[] | undefined;
     sort?: string | undefined;
     max?: string | undefined;

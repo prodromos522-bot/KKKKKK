@@ -139,7 +139,9 @@ export async function assertStockDb(lines: { id: string; qty: number }[]) {
       .join(", ");
     throw new ShopError({
       domain: "inventory",
-      code: missing.every((m) => m.available <= 0) ? ERROR_CODES.OUT_OF_STOCK : ERROR_CODES.INSUFFICIENT_STOCK,
+      code: missing.every((m) => m.available <= 0)
+        ? ERROR_CODES.OUT_OF_STOCK
+        : ERROR_CODES.INSUFFICIENT_STOCK,
       message: `Το απόθεμα δεν επαρκεί: ${label}`,
       status: 409,
     });

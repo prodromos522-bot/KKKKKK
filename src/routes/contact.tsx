@@ -18,7 +18,12 @@ export const Route = createFileRoute("/contact")({
   component: ContactPage,
 });
 
-const CONTACT_EMAIL = "support@servera.example"; // TODO: αντικατάστησε με το πραγματικό email
+// TODO πριν το production deploy: αντικατέστησε CONTACT_EMAIL και τα
+// placeholder στοιχεία τηλεφώνου/διεύθυνσης παρακάτω με τα πραγματικά στοιχεία
+// επικοινωνίας του καταστήματος.
+const CONTACT_EMAIL = "support@servera.example";
+const CONTACT_PHONE = "[τηλέφωνο επικοινωνίας]";
+const CONTACT_ADDRESS = "[διεύθυνση έδρας]";
 
 const field =
   "h-11 w-full rounded-sm border border-input bg-background px-3 text-sm outline-none focus:border-foreground";
@@ -42,9 +47,7 @@ function ContactPage() {
       setMessage("");
     } catch (err: unknown) {
       setStatus("error");
-      setErrorMsg(
-        err instanceof Error ? err.message : "Κάτι πήγε στραβά. Δοκιμάστε ξανά σε λίγο.",
-      );
+      setErrorMsg(err instanceof Error ? err.message : "Κάτι πήγε στραβά. Δοκιμάστε ξανά σε λίγο.");
     }
   }
 
@@ -55,8 +58,8 @@ function ContactPage() {
       <div className="grid gap-10 md:grid-cols-2">
         <div>
           <p className="mb-6 text-sm text-muted-foreground">
-            Έχετε ερώτηση για παραγγελία, προϊόν ή επιστροφή; Στείλτε μας μήνυμα και θα
-            απαντήσουμε το συντομότερο δυνατό.
+            Έχετε ερώτηση για παραγγελία, προϊόν ή επιστροφή; Στείλτε μας μήνυμα και θα απαντήσουμε
+            το συντομότερο δυνατό.
           </p>
 
           <div className="space-y-4 text-sm">
@@ -66,18 +69,13 @@ function ContactPage() {
             </div>
             <div className="flex items-center gap-3">
               <Phone className="size-5 text-muted-foreground" />
-              <span>[τηλέφωνο επικοινωνίας]</span>
+              <span>{CONTACT_PHONE}</span>
             </div>
             <div className="flex items-center gap-3">
               <MapPin className="size-5 text-muted-foreground" />
-              <span>[διεύθυνση έδρας]</span>
+              <span>{CONTACT_ADDRESS}</span>
             </div>
           </div>
-
-          <p className="mt-6 text-xs text-muted-foreground">
-            [ΣΗΜΕΙΩΣΗ ΓΙΑ ΤΟΝ ΙΔΙΟΚΤΗΤΗ: συμπλήρωσε τα πραγματικά στοιχεία επικοινωνίας παραπάνω
-            πριν τη δημοσίευση.]
-          </p>
         </div>
 
         {status === "sent" ? (
@@ -134,9 +132,7 @@ function ContactPage() {
                 disabled={status === "sending"}
               />
             </div>
-            {status === "error" && (
-              <p className="text-sm text-destructive">{errorMsg}</p>
-            )}
+            {status === "error" && <p className="text-sm text-destructive">{errorMsg}</p>}
             <Button type="submit" className="w-full" disabled={status === "sending"}>
               {status === "sending" ? "Αποστολή..." : "Αποστολή μηνύματος"}
             </Button>

@@ -1,0 +1,13 @@
+{
+  // Cloudflare Workers config για το @cloudflare/vite-plugin (βλ. vite.config.ts).
+  "name": "servera",
+  "compatibility_date": "2025-09-02",
+  // ΚΡΙΣΙΜΟ: χωρίς αυτό, Node.js APIs (π.χ. process.env, crypto κλπ. που
+  // χρησιμοποιούν τα lib/*.server.ts) μπορούν να σκάσουν ή να επιστρέψουν
+  // undefined κατά τη φόρτωση του module μέσα στο Worker.
+  "compatibility_flags": ["nodejs_compat"],
+  // Custom entry (src/server.ts) — τυλίγει το @tanstack/react-start/server-entry
+  // με δικό μας error-handling/SEO routing, βλ. tanstackStart({ server: { entry: "server" } })
+  // στο vite.config.ts.
+  "main": "./src/server.ts",
+}

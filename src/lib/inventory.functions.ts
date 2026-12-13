@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getSupabaseAdmin } from "./supabase.server";
-import { getProduct, type Product } from "./products";
+import { getProduct, products, type Product } from "./products";
 import { ShopError, ERROR_CODES, requireAdminPassword, userFacingMessage } from "./errors";
 import { checkStockDb, reserveCartStockDb, releaseCartStockDb } from "./inventory.store";
 
@@ -39,19 +39,34 @@ export const listInventory = createServerFn({ method: "POST" })
       .order("product_id", { ascending: true });
 
     if (error) {
-      throw new ShopError({ domain: "inventory", code: ERROR_CODES.UNKNOWN, message: "Δεν ήταν δυνατή η φόρτωση του αποθέματος.", status: 500, cause: error });
+      throw new ShopError({
+        domain: "inventory",
+        code: ERROR_CODES.UNKNOWN,
+        message: "Δεν ήταν δυνατή η φόρτωση του αποθέματος.",
+        status: 500,
+        cause: error,
+      });
     }
 
-    // Ενωσή με τον κατάλογο για να έχουμε όλα τα πεδία του προϊόντος
-    const inventory: InventoryItem[] = (rows ?? []).map((row: InventoryRow) => {
-      const product = getProduct(row.product_id);
+    // Ξεκινάμε από τον κατάλογο (όχι μόνο από τις υπάρχουσες γραμμές του πίνακα
+    // inventory) ώστε προϊόντα που δεν έχουν ακόμα γραμμή στο Supabase να
+    // εμφανίζονται κι αυτά στο admin inventory — αλλιώς δεν θα μπορούσε ποτέ
+    // να οριστεί το αρχικό τους stock. Default: stock 0, reserved 0.
+    const rowsByProductId = new Map<string, InventoryRow>(
+      (rows ?? []).map((row: InventoryRow) => [row.product_id, row]),
+    );
+
+    const inventory: InventoryItem[] = products.map((product) => {
+      const row = rowsByProductId.get(product.id);
+      const stock = row ? Number(row.stock) : 0;
+      const reserved = row ? Number(row.reserved) : 0;
       return {
-        ...(product ?? { id: row.product_id, brand: "", name: "", desc: "", size: "", price: 0, rating: 0, reviews: 0, image: "", categories: [] }),
-        stock: row.stock,
-        reserved: row.reserved,
-        available: Math.max(0, row.stock - row.reserved),
-        sku: row.sku,
-        low_stock_threshold: row.low_stock_threshold,
+        ...product,
+        stock,
+        reserved,
+        available: Math.max(0, stock - reserved),
+        sku: row?.sku ?? null,
+        low_stock_threshold: row ? Number(row.low_stock_threshold) : 3,
       };
     });
 
@@ -70,30 +85,54 @@ export const updateInventoryStock = createServerFn({ method: "POST" })
         lowStockThreshold: z.number().int().min(0).optional(),
         sku: z.string().max(100).optional().nullable(),
       })
-      .parse(d)
+      .parse(d),
   )
   .handler(async ({ data }) => {
     requireAdminPassword(data.password);
 
     const product = getProduct(data.productId);
     if (!product) {
-      throw new ShopError({ domain: "inventory", code: ERROR_CODES.UNKNOWN_PRODUCT, message: "Το προϊόν δεν υπάρχει στον κατάλογο.", status: 404 });
+      throw new ShopError({
+        domain: "inventory",
+        code: ERROR_CODES.UNKNOWN_PRODUCT,
+        message: "Το προϊόν δεν υπάρχει στον κατάλογο.",
+        status: 404,
+      });
     }
 
     const supabase = getSupabaseAdmin();
-    const { error } = await supabase
-      .from("inventory")
-      .upsert({
+    // Αν δεν δόθηκε ρητά reserved, κρατάμε την υπάρχουσα τιμή (merge) αντί να
+    // τη μηδενίζουμε — μια απλή αλλαγή stock από το admin δεν πρέπει να χάνει
+    // τα ήδη κρατημένα τεμάχια πελατών στο checkout.
+    let reserved = data.reserved;
+    if (reserved === undefined) {
+      const { data: existing } = await supabase
+        .from("inventory")
+        .select("reserved")
+        .eq("product_id", data.productId)
+        .maybeSingle();
+      reserved = existing ? Number(existing.reserved) : 0;
+    }
+    const { error } = await supabase.from("inventory").upsert(
+      {
         product_id: data.productId,
         sku: data.sku ?? null,
         stock: data.stock,
-        reserved: data.reserved ?? 0,
+        reserved,
         low_stock_threshold: data.lowStockThreshold ?? 3,
         updated_at: new Date().toISOString(),
-      }, { onConflict: "product_id" });
+      },
+      { onConflict: "product_id" },
+    );
 
     if (error) {
-      throw new ShopError({ domain: "inventory", code: ERROR_CODES.UNKNOWN, message: "Δεν ήταν δυνατή η ενημέρωση του αποθέματος.", status: 500, cause: error });
+      throw new ShopError({
+        domain: "inventory",
+        code: ERROR_CODES.UNKNOWN,
+        message: "Δεν ήταν δυνατή η ενημέρωση του αποθέματος.",
+        status: 500,
+        cause: error,
+      });
     }
 
     return { ok: true };

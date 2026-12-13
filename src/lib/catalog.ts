@@ -66,9 +66,7 @@ export function searchCatalog(filters: SearchFilters): Product[] {
       list = [...list].sort((a, b) => Number(!!b.isNew) - Number(!!a.isNew));
       break;
     case "discount":
-      list = [...list].sort(
-        (a, b) => discountOf(b) - discountOf(a),
-      );
+      list = [...list].sort((a, b) => discountOf(b) - discountOf(a));
       break;
     default:
       if (tokens.length > 0) {
@@ -107,7 +105,10 @@ export function facetsFor(list: Product[]) {
 }
 
 /** Autocomplete — προτάσεις brand/product για το header search. */
-export function autocomplete(query: string, limit = 6): { type: "brand" | "product"; label: string; id?: string }[] {
+export function autocomplete(
+  query: string,
+  limit = 6,
+): { type: "brand" | "product"; label: string; id?: string }[] {
   const q = normalize(query.trim());
   if (!q) return [];
   const out: { type: "brand" | "product"; label: string; id?: string }[] = [];
