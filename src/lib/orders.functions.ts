@@ -12,6 +12,7 @@ import {
 } from "./inventory.store";
 import { ShopError, ERROR_CODES, requireAdminPassword } from "./errors";
 import { logShopError } from "./error-log.store";
+import { resolveCoupon, incrementCouponUsage } from "./coupons.store";
 import {
   assertTransition,
   ORDER_STATUSES,
@@ -50,6 +51,8 @@ const orderInput = z.object({
   >,
   /** Supabase auth user id — μόνο αν ο πελάτης ήταν συνδεδεμένος. Guest checkout = χωρίς αυτό. */
   userId: z.string().uuid().optional(),
+  /** Κωδικός έκπτωσης (προαιρετικός) — επαληθεύεται ΠΑΝΤΑ ξανά εδώ, server-side. */
+  couponCode: z.string().trim().min(1).max(50).optional(),
 });
 
 /**
@@ -77,11 +80,22 @@ export const saveOrderServer = createServerFn({ method: "POST" })
     // 1. Απόθεμα — απορρίπτει πριν φτάσει σε πληρωμή.
     await assertStockDb(items);
 
+    // 1β. Κωδικός έκπτωσης (προαιρετικός) — επαληθεύεται ξανά εδώ πάνω στο
+    // πραγματικό subtotal από τον κατάλογο. Αν δεν είναι πλέον έγκυρος (π.χ.
+    // έληξε ή εξαντλήθηκε ανάμεσα στο "Εφαρμογή" του πελάτη και την
+    // ολοκλήρωση), η παραγγελία απορρίπτεται καθαρά αντί να προχωρήσει
+    // σιωπηλά με λάθος ποσό.
+    const rawSubtotal = items.reduce((sum, i) => sum + i.price * i.qty, 0);
+    const resolvedCoupon = data.couponCode
+      ? await resolveCoupon(data.couponCode, rawSubtotal)
+      : null;
+
     // 2. Χρήμα — πάντα από τον κατάλογο, ποτέ από τον browser.
     const totals = computeTotals(
       items.map((i) => ({ price: i.price, qty: i.qty })),
       data.payment as PaymentMethod,
       data.shippingMethod,
+      resolvedCoupon?.discount ?? 0,
     );
 
     // Αποθηκεύουμε πρώτα την παραγγελία ως pending, πριν από οποιαδήποτε χρέωση.
@@ -108,6 +122,8 @@ export const saveOrderServer = createServerFn({ method: "POST" })
       paypal_capture_id: null,
       status: STATUS_INITIAL,
       user_id: data.userId ?? null,
+      coupon_code: resolvedCoupon?.code ?? null,
+      discount: totals.discount,
     });
     if (insertError) {
       logShopError(insertError, { stage: "saveOrderServer.insertPending", number: data.number });
@@ -118,6 +134,13 @@ export const saveOrderServer = createServerFn({ method: "POST" })
         status: 500,
         cause: insertError,
       });
+    }
+
+    // Η παραγγελία καταχωρήθηκε με την έκπτωση — μετράμε τη χρήση του
+    // κωδικού τώρα (best-effort, δεν μπλοκάρει/ακυρώνει την παραγγελία αν
+    // αποτύχει το logging-only RPC call).
+    if (resolvedCoupon) {
+      await incrementCouponUsage(resolvedCoupon.code);
     }
 
     let captureId: string | null = null;

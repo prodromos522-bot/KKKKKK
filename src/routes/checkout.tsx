@@ -14,6 +14,7 @@ import { paymentOptions } from "@/lib/payments";
 import { computeTotals, formatPrice, type PaymentMethod } from "@/lib/pricing";
 import { SHIPPING_OPTIONS } from "@/lib/shipping";
 import { checkCartStock, reserveCart, releaseCart } from "@/lib/inventory.functions";
+import { validateCoupon } from "@/lib/coupons.functions";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/checkout")({
@@ -48,6 +49,10 @@ function CheckoutPage() {
   const [done, setDone] = useState<{ number: string; email: string; total: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [userId, setUserId] = useState<string | undefined>(undefined);
+  const [couponInput, setCouponInput] = useState("");
+  const [coupon, setCoupon] = useState<{ code: string; discount: number } | null>(null);
+  const [couponStatus, setCouponStatus] = useState<"idle" | "checking" | "error">("idle");
+  const [couponError, setCouponError] = useState<string | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
 
   // Αν ο πελάτης είναι συνδεδεμένος, η παραγγελία συνδέεται με τον λογαριασμό
@@ -63,8 +68,34 @@ function CheckoutPage() {
     items.map((i) => ({ price: i.product.price, qty: i.qty })),
     payment,
     shippingMethod,
+    coupon?.discount ?? 0,
   );
   const onlinePayment = paymentOptions.find((o) => o.id === payment)?.online ?? false;
+
+  async function applyCoupon() {
+    const code = couponInput.trim();
+    if (!code) return;
+    setCouponStatus("checking");
+    setCouponError(null);
+    try {
+      const result = await validateCoupon({
+        data: { code, items: items.map((i) => ({ id: i.product.id, qty: i.qty })) },
+      });
+      setCoupon({ code: result.code, discount: result.discount });
+      setCouponStatus("idle");
+    } catch (err) {
+      setCoupon(null);
+      setCouponStatus("error");
+      setCouponError(userFacingMessage(err));
+    }
+  }
+
+  function removeCoupon() {
+    setCoupon(null);
+    setCouponInput("");
+    setCouponStatus("idle");
+    setCouponError(null);
+  }
 
   // Κράτημα αποθέματος όταν ο πελάτης είναι στο checkout (10 λεπτά TTL).
   // Server-authoritative πλέον μέσω inventory.functions.ts -> inventory.store.ts
@@ -139,6 +170,7 @@ function CheckoutPage() {
         items: items.map((i) => ({ id: i.product.id, qty: i.qty })),
         ...(paymentIntentId ? { paymentIntentId } : {}),
         ...(userId ? { userId } : {}),
+        ...(coupon ? { couponCode: coupon.code } : {}),
       },
     });
     saveOrder(order);
@@ -350,11 +382,52 @@ function CheckoutPage() {
           )}
         </div>
         <FreeShippingBar />
+        <div>
+          {coupon ? (
+            <div className="flex items-center justify-between rounded-sm border border-new bg-new/40 p-3 text-sm text-new-foreground">
+              <span>
+                Κωδικός <b>{coupon.code}</b> εφαρμόστηκε
+              </span>
+              <button
+                type="button"
+                onClick={removeCoupon}
+                className="text-xs font-semibold underline underline-offset-2"
+              >
+                Αφαίρεση
+              </button>
+            </div>
+          ) : (
+            <div className="flex gap-2">
+              <input
+                value={couponInput}
+                onChange={(e) => setCouponInput(e.target.value)}
+                placeholder="Κωδικός έκπτωσης"
+                aria-label="Κωδικός έκπτωσης"
+                className={cn(field, "h-10 flex-1")}
+              />
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => void applyCoupon()}
+                disabled={couponStatus === "checking" || !couponInput.trim()}
+              >
+                {couponStatus === "checking" ? "..." : "Εφαρμογή"}
+              </Button>
+            </div>
+          )}
+          {couponError && <p className="mt-1 text-xs text-destructive">{couponError}</p>}
+        </div>
         <div className="space-y-2 text-sm">
           <div className="flex justify-between">
             <span>Υποσύνολο</span>
             <span>{formatPrice(totals.subtotal)}</span>
           </div>
+          {totals.discount > 0 && (
+            <div className="flex justify-between text-new-foreground">
+              <span>Έκπτωση</span>
+              <span>-{formatPrice(totals.discount)}</span>
+            </div>
+          )}
           <div className="flex justify-between">
             <span>Αποστολή</span>
             <span>{totals.shipping === 0 ? "Δωρεάν" : formatPrice(totals.shipping)}</span>
@@ -386,10 +459,11 @@ function CheckoutPage() {
         </label>
         {onlinePayment ? (
           <PaypalButton
-            key={payment}
+            key={`${payment}-${coupon?.code ?? ""}`}
             funding={payment === "card" ? "card" : "paypal"}
             items={items.map((i) => ({ id: i.product.id, qty: i.qty }))}
             shippingMethod={shippingMethod}
+            {...(coupon ? { couponCode: coupon.code } : {})}
             validate={() => formRef.current?.reportValidity() ?? false}
             onPaid={async (orderId) => {
               try {

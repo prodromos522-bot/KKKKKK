@@ -19,10 +19,20 @@ export function computeTotals(
   // όταν προστεθούν τέτοιες χρεώσεις στο μέλλον — δεν προσθέτουμε τυχαία ποσά τώρα.
   payment: PaymentMethod = "card",
   shippingMethod: ShippingMethod = "standard",
+  // Έτοιμο, ήδη υπολογισμένο ποσό έκπτωσης σε ευρώ (όχι ποσοστό) — ο
+  // υπολογισμός ποσοστό/σταθερό ποσό ΚΑΙ η επαλήθευση του ίδιου του κωδικού
+  // (λήξη, min_spend, max_uses) γίνονται στο coupons.store.ts, server-side.
+  // Εδώ μόνο εφαρμόζεται, clamped ώστε να μην ξεπερνά ποτέ το υποσύνολο ή να
+  // γίνεται αρνητικό — ακόμα κι αν φτάσει εδώ ένα λάθος/χειραγωγημένο ποσό.
+  discount: number = 0,
 ) {
   const subtotal = subtotalOf(lines);
+  // Η δωρεάν αποστολή κρίνεται πάνω στο ΠΡΑΓΜΑΤΙΚΟ υποσύνολο καλαθιού, πριν
+  // την έκπτωση — ένας κωδικός έκπτωσης δεν πρέπει να αφαιρεί αναδρομικά
+  // δωρεάν αποστολή που είχε ήδη κερδηθεί με βάση τα πραγματικά προϊόντα.
   const shipping = shippingCost(shippingMethod, subtotal);
-  const total = round(subtotal + shipping);
+  const safeDiscount = Math.max(0, Math.min(round(discount), subtotal));
+  const total = round(subtotal - safeDiscount + shipping);
   // Το +0.01 ΔΕΝ είναι τυχαίο: η δωρεάν αποστολή απαιτεί subtotal > threshold
   // (αυστηρή ανισότητα, ίδια με του shippingCost). Στα ακριβώς
   // FREE_SHIPPING_THRESHOLD€ η αποστολή ΔΕΝ είναι ακόμα δωρεάν, άρα πρέπει να
@@ -31,7 +41,7 @@ export function computeTotals(
   // +0.01 πρέπει να αφαιρεθεί μαζί της.
   const remainingForFree =
     subtotal > FREE_SHIPPING_THRESHOLD ? 0 : round(FREE_SHIPPING_THRESHOLD - subtotal + 0.01);
-  return { subtotal, shipping, total, remainingForFree };
+  return { subtotal, shipping, discount: safeDiscount, total, remainingForFree };
 }
 
 function round(n: number) {

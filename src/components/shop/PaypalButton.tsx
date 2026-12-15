@@ -43,12 +43,14 @@ export function PaypalButton({
   funding,
   items,
   shippingMethod,
+  couponCode,
   validate,
   onPaid,
 }: {
   funding: "paypal" | "card";
   items: { id: string; qty: number }[];
   shippingMethod: "standard" | "express";
+  couponCode?: string;
   validate: () => boolean;
   onPaid: (orderId: string) => Promise<void>;
 }) {
@@ -56,8 +58,8 @@ export function PaypalButton({
   const [status, setStatus] = useState<"loading" | "ready" | "error" | "failed">("loading");
   const createOrder = useServerFn(createPaypalOrder);
   // Keep latest values without re-rendering the PayPal buttons.
-  const latest = useRef({ items, shippingMethod, validate, onPaid });
-  latest.current = { items, shippingMethod, validate, onPaid };
+  const latest = useRef({ items, shippingMethod, couponCode, validate, onPaid });
+  latest.current = { items, shippingMethod, couponCode, validate, onPaid };
 
   useEffect(() => {
     let buttons: PaypalButtonsInstance | null = null;
@@ -73,7 +75,11 @@ export function PaypalButton({
             latest.current.validate() ? actions.resolve() : actions.reject(),
           createOrder: async () => {
             const { orderId } = await createOrder({
-              data: { items: latest.current.items, shippingMethod: latest.current.shippingMethod },
+              data: {
+                items: latest.current.items,
+                shippingMethod: latest.current.shippingMethod,
+                ...(latest.current.couponCode ? { couponCode: latest.current.couponCode } : {}),
+              },
             });
             return orderId;
           },

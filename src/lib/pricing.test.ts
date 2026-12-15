@@ -102,6 +102,32 @@ describe("pricing.computeTotals", () => {
       expect(totals.total).toBe(53.9);
     }
   });
+
+  it("applies a discount to the subtotal, not to shipping", () => {
+    const totals = computeTotals(baseLines, "card", "standard", 10);
+    expect(totals.discount).toBe(10);
+    expect(totals.shipping).toBe(3.9);
+    expect(totals.total).toBe(43.9); // 50 - 10 + 3.9
+  });
+
+  it("clamps a discount larger than the subtotal (never a negative total)", () => {
+    const totals = computeTotals(baseLines, "card", "standard", 999);
+    expect(totals.discount).toBe(50);
+    expect(totals.total).toBe(3.9); // 0 + shipping, never negative
+  });
+
+  it("rejects a negative discount (never increases the total)", () => {
+    const totals = computeTotals(baseLines, "card", "standard", -10);
+    expect(totals.discount).toBe(0);
+    expect(totals.total).toBe(53.9);
+  });
+
+  it("does not let a discount cancel an already-earned free shipping", () => {
+    const lines: Line[] = [{ price: 70, qty: 1 }];
+    const totals = computeTotals(lines, "card", "standard", 20);
+    expect(totals.shipping).toBe(0);
+    expect(totals.total).toBe(50); // 70 - 20 + 0
+  });
 });
 
 describe("pricing.formatPrice", () => {

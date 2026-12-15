@@ -222,3 +222,49 @@ create table if not exists public.error_logs (
 create index if not exists error_logs_created_at_idx on public.error_logs (created_at desc);
 
 alter table public.error_logs enable row level security;
+
+-- =========================================================
+-- COUPONS (εκπτωτικοί κωδικοί)
+-- =========================================================
+create table if not exists public.coupons (
+  id uuid primary key default gen_random_uuid(),
+  code text not null unique,
+  -- 'percent' (π.χ. value=10 -> -10%) ή 'fixed' (value σε ευρώ)
+  type text not null check (type in ('percent', 'fixed')),
+  value numeric(10, 2) not null check (value > 0),
+  -- Ελάχιστο υποσύνολο καλαθιού για να ισχύσει ο κωδικός (0 = χωρίς όριο)
+  min_spend numeric(10, 2) not null default 0,
+  -- null = χωρίς λήξη / χωρίς όριο χρήσεων
+  expires_at timestamptz,
+  max_uses int,
+  used_count int not null default 0,
+  active boolean not null default true,
+  created_at timestamptz not null default now()
+);
+
+alter table public.coupons enable row level security;
+
+-- Σύνδεση κωδικού/έκπτωσης με την παραγγελία (για ιστορικό/admin view).
+alter table public.orders add column if not exists coupon_code text;
+alter table public.orders add column if not exists discount numeric(10, 2) not null default 0;
+
+-- Ατομική (atomic) προσαύξηση χρήσης κωδικού — αποφεύγει race condition
+-- ανάμεσα σε δύο ταυτόχρονες παραγγελίες που χρησιμοποιούν τον ίδιο κωδικό
+-- κοντά στο max_uses (ένα read-then-write από τον application server θα
+-- μπορούσε να αφήσει να περάσουν και οι δύο). Η WHERE συνθήκη επανελέγχει
+-- ενεργό/μη ληγμένο/εντός ορίου ΜΕΣΑ στο ίδιο atomic UPDATE.
+create or replace function public.increment_coupon_usage(p_code text)
+returns boolean as $$
+declare
+  did_update boolean := false;
+begin
+  update public.coupons
+  set used_count = used_count + 1
+  where upper(code) = upper(p_code)
+    and active
+    and (expires_at is null or expires_at > now())
+    and (max_uses is null or used_count < max_uses)
+  returning true into did_update;
+  return coalesce(did_update, false);
+end;
+$$ language plpgsql security definer;

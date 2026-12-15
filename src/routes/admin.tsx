@@ -4,6 +4,7 @@ import { Lock, LogOut, Package, Edit3 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { listOrders, updateOrderStatus } from "@/lib/orders.functions";
 import { listInventory, updateInventoryStock } from "@/lib/inventory.functions";
+import { listCoupons, createCoupon, setCouponActive } from "@/lib/coupons.functions";
 import { paymentOptions } from "@/lib/payments";
 import { formatPrice } from "@/lib/pricing";
 import { ORDER_STATUSES, STATUS_LABELS, type OrderStatus } from "@/lib/order-status";
@@ -45,10 +46,21 @@ interface OrderRow {
   carrier?: string | null;
 }
 
+interface CouponRow {
+  code: string;
+  type: "percent" | "fixed";
+  value: number | string;
+  min_spend: number | string;
+  expires_at: string | null;
+  max_uses: number | null;
+  used_count: number;
+  active: boolean;
+}
+
 const field =
   "h-11 w-full rounded-sm border border-input bg-background px-3 text-sm outline-none focus:border-foreground";
 
-type AdminTab = "orders" | "inventory";
+type AdminTab = "orders" | "inventory" | "coupons";
 
 function AdminPage() {
   const [password, setPassword] = useState("");
@@ -57,6 +69,7 @@ function AdminPage() {
   const [ordersHasMore, setOrdersHasMore] = useState(false);
   const [ordersTotal, setOrdersTotal] = useState(0);
   const [inventory, setInventory] = useState<InventoryItem[] | null>(null);
+  const [coupons, setCoupons] = useState<CouponRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [tab, setTab] = useState<AdminTab>("orders");
@@ -122,9 +135,23 @@ function AdminPage() {
     }
   }
 
+  async function loadCoupons() {
+    setLoading(true);
+    setError(null);
+    try {
+      setCoupons((await listCoupons({ data: { password } })) as CouponRow[]);
+      setTab("coupons");
+    } catch (err: unknown) {
+      setError(userFacingMessage(err));
+    } finally {
+      setLoading(false);
+    }
+  }
+
   function logout() {
     setOrders(null);
     setInventory(null);
+    setCoupons(null);
     setPassword("");
     setError(null);
     setTab("orders");
@@ -153,7 +180,7 @@ function AdminPage() {
     }
   }
 
-  if (!orders && !inventory) {
+  if (!orders && !inventory && !coupons) {
     return (
       <form onSubmit={loadOrdersFn} className="mx-auto max-w-sm space-y-4 px-4 py-20">
         <h1 className="text-2xl font-extrabold">Διαχείριση παραγγελιών</h1>
@@ -179,7 +206,11 @@ function AdminPage() {
     <div className="mx-auto max-w-5xl px-4 py-8">
       <div className="mb-6 flex items-center justify-between gap-4">
         <h1 className="text-3xl font-extrabold tracking-tight">
-          {tab === "orders" ? "Παραγγελίες" : "Διαχείριση Αποθέματος"}
+          {tab === "orders"
+            ? "Παραγγελίες"
+            : tab === "inventory"
+              ? "Διαχείριση Αποθέματος"
+              : "Κωδικοί Έκπτωσης"}
         </h1>
         <div className="flex gap-2 border-b">
           <button
@@ -204,6 +235,15 @@ function AdminPage() {
             )}
           >
             <Package className="mr-2 size-4" /> Απόθεμα
+          </button>
+          <button
+            onClick={() => void loadCoupons()}
+            className={cn(
+              "border-b-2 px-4 py-2 text-sm font-semibold",
+              tab === "coupons" ? "border-foreground" : "border-transparent text-muted-foreground",
+            )}
+          >
+            Κωδικοί Έκπτωσης
           </button>
         </div>
         <Button variant="outline" onClick={logout}>
@@ -352,6 +392,15 @@ function AdminPage() {
           </div>
         </div>
       )}
+
+      {tab === "coupons" && coupons !== null && (
+        <CouponsTab
+          password={password}
+          coupons={coupons}
+          onChanged={() => void loadCoupons()}
+          setError={setError}
+        />
+      )}
     </div>
   );
 }
@@ -446,6 +495,189 @@ function OrderStatusSelect({
           >
             Αποθήκευση στοιχείων αποστολής
           </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function CouponsTab({
+  password,
+  coupons,
+  onChanged,
+  setError,
+}: {
+  password: string;
+  coupons: CouponRow[];
+  onChanged: () => void;
+  setError: (msg: string | null) => void;
+}) {
+  const [code, setCode] = useState("");
+  const [type, setType] = useState<"percent" | "fixed">("percent");
+  const [value, setValue] = useState("10");
+  const [minSpend, setMinSpend] = useState("0");
+  const [expiresAt, setExpiresAt] = useState("");
+  const [maxUses, setMaxUses] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    const parsedValue = Number(value);
+    const parsedMinSpend = Number(minSpend);
+    if (!code.trim() || !Number.isFinite(parsedValue) || parsedValue <= 0) {
+      setError("Συμπληρώστε κωδικό και έγκυρη τιμή έκπτωσης.");
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      await createCoupon({
+        data: {
+          password,
+          code: code.trim(),
+          type,
+          value: parsedValue,
+          minSpend: Number.isFinite(parsedMinSpend) && parsedMinSpend > 0 ? parsedMinSpend : 0,
+          ...(expiresAt ? { expiresAt: new Date(expiresAt).toISOString() } : {}),
+          ...(maxUses.trim() ? { maxUses: Number(maxUses) } : {}),
+        },
+      });
+      setCode("");
+      setValue("10");
+      setMinSpend("0");
+      setExpiresAt("");
+      setMaxUses("");
+      onChanged();
+    } catch (err: unknown) {
+      setError(userFacingMessage(err));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function toggleActive(c: CouponRow) {
+    try {
+      await setCouponActive({ data: { password, code: c.code, active: !c.active } });
+      onChanged();
+    } catch (err: unknown) {
+      setError(userFacingMessage(err));
+    }
+  }
+
+  return (
+    <div className="space-y-8">
+      <form
+        onSubmit={submit}
+        className="grid gap-3 rounded-sm border p-5 sm:grid-cols-2 lg:grid-cols-4"
+      >
+        <input
+          value={code}
+          onChange={(e) => setCode(e.target.value)}
+          placeholder="Κωδικός (π.χ. SERVERA10)"
+          aria-label="Κωδικός έκπτωσης"
+          className={field}
+        />
+        <select
+          value={type}
+          onChange={(e) => setType(e.target.value as "percent" | "fixed")}
+          aria-label="Τύπος έκπτωσης"
+          className={field}
+        >
+          <option value="percent">Ποσοστό (%)</option>
+          <option value="fixed">Σταθερό ποσό (€)</option>
+        </select>
+        <input
+          type="number"
+          min="0"
+          step="0.01"
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          placeholder={type === "percent" ? "π.χ. 10" : "π.χ. 5.00"}
+          aria-label="Τιμή έκπτωσης"
+          className={field}
+        />
+        <input
+          type="number"
+          min="0"
+          step="0.01"
+          value={minSpend}
+          onChange={(e) => setMinSpend(e.target.value)}
+          placeholder="Ελάχιστο υποσύνολο (€)"
+          aria-label="Ελάχιστο υποσύνολο"
+          className={field}
+        />
+        <input
+          type="datetime-local"
+          value={expiresAt}
+          onChange={(e) => setExpiresAt(e.target.value)}
+          aria-label="Λήξη (προαιρετικό)"
+          className={field}
+        />
+        <input
+          type="number"
+          min="1"
+          value={maxUses}
+          onChange={(e) => setMaxUses(e.target.value)}
+          placeholder="Μέγιστες χρήσεις (κενό = απεριόριστο)"
+          aria-label="Μέγιστες χρήσεις"
+          className={field}
+        />
+        <Button type="submit" disabled={saving} className="sm:col-span-2 lg:col-span-1">
+          {saving ? "Δημιουργία…" : "Δημιουργία κωδικού"}
+        </Button>
+      </form>
+
+      {coupons.length === 0 ? (
+        <p className="py-8 text-center text-muted-foreground">
+          Δεν υπάρχουν κωδικοί έκπτωσης ακόμα.
+        </p>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full border-collapse text-sm">
+            <thead>
+              <tr className="border-b">
+                <th className="pb-2 text-left text-muted-foreground">Κωδικός</th>
+                <th className="pb-2 text-left text-muted-foreground">Έκπτωση</th>
+                <th className="pb-2 text-right text-muted-foreground">Ελάχιστο</th>
+                <th className="pb-2 text-right text-muted-foreground">Λήξη</th>
+                <th className="pb-2 text-right text-muted-foreground">Χρήσεις</th>
+                <th className="pb-2 text-right text-muted-foreground">Κατάσταση</th>
+                <th className="pb-2 text-right">Ενέργεια</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y">
+              {coupons.map((c) => (
+                <tr key={c.code}>
+                  <td className="py-2 font-mono font-medium">{c.code}</td>
+                  <td className="py-2">
+                    {c.type === "percent" ? `${Number(c.value)}%` : formatPrice(Number(c.value))}
+                  </td>
+                  <td className="py-2 text-right">
+                    {Number(c.min_spend) > 0 ? formatPrice(Number(c.min_spend)) : "—"}
+                  </td>
+                  <td className="py-2 text-right">
+                    {c.expires_at ? new Date(c.expires_at).toLocaleString("el-GR") : "—"}
+                  </td>
+                  <td className="py-2 text-right">
+                    {c.used_count}
+                    {c.max_uses !== null ? ` / ${c.max_uses}` : ""}
+                  </td>
+                  <td className="py-2 text-right">
+                    {c.active ? (
+                      <span className="text-new-foreground">Ενεργός</span>
+                    ) : (
+                      <span className="text-muted-foreground">Ανενεργός</span>
+                    )}
+                  </td>
+                  <td className="py-2 text-right">
+                    <Button variant="outline" size="sm" onClick={() => void toggleActive(c)}>
+                      {c.active ? "Απενεργοποίηση" : "Ενεργοποίηση"}
+                    </Button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       )}
     </div>
