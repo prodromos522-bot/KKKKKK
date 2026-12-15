@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { useCart } from "@/lib/cart";
 import { discountPercent, type Product } from "@/lib/products";
 import { formatPrice } from "@/lib/pricing";
+import { useStockBadge, LOW_STOCK_BADGE_THRESHOLD } from "@/lib/use-stock-badge";
 import { Stars } from "./Stars";
 import { cn } from "@/lib/utils";
 
@@ -43,6 +44,9 @@ export function Badges({ p }: { p: Product }) {
 export function ProductCard({ p, className }: { p: Product; className?: string }) {
   const { add, setOpen, wishlist, toggleWish } = useCart();
   const wished = wishlist.includes(p.id);
+  const available = useStockBadge(p.id);
+  const outOfStock = available !== null && available <= 0;
+  const lowStock = available !== null && available > 0 && available <= LOW_STOCK_BADGE_THRESHOLD;
   return (
     <div className={cn("group relative flex flex-col bg-card", className)}>
       <button
@@ -61,11 +65,25 @@ export function ProductCard({ p, className }: { p: Product; className?: string }
             loading="lazy"
             width={816}
             height={816}
-            className="h-full w-full object-contain p-4 transition duration-500 group-hover:scale-105"
+            className={cn(
+              "h-full w-full object-contain p-4 transition duration-500 group-hover:scale-105",
+              outOfStock && "opacity-50",
+            )}
           />
           <div className="absolute left-2 top-2 max-w-[75%]">
             <Badges p={p} />
           </div>
+          {outOfStock ? (
+            <span className="absolute bottom-2 left-2 rounded-sm bg-foreground px-1.5 py-0.5 text-[10px] font-bold uppercase leading-tight text-background">
+              Εξαντλήθηκε
+            </span>
+          ) : (
+            lowStock && (
+              <span className="absolute bottom-2 left-2 rounded-sm bg-destructive px-1.5 py-0.5 text-[10px] font-bold leading-tight text-destructive-foreground">
+                Μόνο {available} {available === 1 ? "τεμάχιο" : "τεμάχια"}
+              </span>
+            )
+          )}
         </div>
         <div className="flex flex-1 flex-col gap-1 px-1 pt-3">
           <p className="text-sm font-bold uppercase tracking-wide">{p.brand}</p>
@@ -88,6 +106,7 @@ export function ProductCard({ p, className }: { p: Product; className?: string }
       </Link>
       <button
         type="button"
+        disabled={outOfStock}
         onClick={() => {
           add(p.id);
           toast.success("Προστέθηκε στο καλάθι", {
@@ -95,9 +114,9 @@ export function ProductCard({ p, className }: { p: Product; className?: string }
             action: { label: "Καλάθι", onClick: () => setOpen(true) },
           });
         }}
-        className="mt-3 inline-flex h-9 items-center justify-center gap-2 rounded-sm border border-foreground text-xs font-semibold uppercase tracking-wide transition hover:bg-foreground hover:text-background"
+        className="mt-3 inline-flex h-9 items-center justify-center gap-2 rounded-sm border border-foreground text-xs font-semibold uppercase tracking-wide transition hover:bg-foreground hover:text-background disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-foreground"
       >
-        <ShoppingBag className="size-4" /> Στο καλάθι
+        <ShoppingBag className="size-4" /> {outOfStock ? "Εξαντλήθηκε" : "Στο καλάθι"}
       </button>
     </div>
   );
