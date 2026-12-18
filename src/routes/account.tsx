@@ -5,6 +5,7 @@ import { listMyOrders } from "@/lib/orders.functions";
 import { paymentOptions } from "@/lib/payments";
 import { formatPrice } from "@/lib/pricing";
 import { authService } from "@/lib/auth.service";
+import { exportMyData, deleteMyAccount } from "@/lib/gdpr.functions";
 import { userFacingMessage } from "@/lib/errors";
 import { STATUS_LABELS, type OrderStatus } from "@/lib/order-status";
 import {
@@ -34,7 +35,7 @@ export const Route = createFileRoute("/account")({
 const field =
   "h-11 w-full rounded-sm border border-input bg-background px-3 text-sm outline-none focus:border-foreground";
 
-type Tab = "orders" | "profile" | "addresses";
+type Tab = "orders" | "profile" | "addresses" | "privacy";
 
 function AccountPage() {
   const [session, setSession] = useState<{
@@ -108,7 +109,7 @@ function AccountPage() {
       <p className="mb-6 text-sm text-muted-foreground">{session.email}</p>
 
       <div className="mb-6 flex gap-2 border-b">
-        {(["orders", "profile", "addresses"] as Tab[]).map((t) => (
+        {(["orders", "profile", "addresses", "privacy"] as Tab[]).map((t) => (
           <button
             key={t}
             onClick={() => setTab(t)}
@@ -117,7 +118,13 @@ function AccountPage() {
               tab === t ? "border-foreground" : "border-transparent text-muted-foreground",
             )}
           >
-            {t === "orders" ? "Οι παραγγελίες μου" : t === "profile" ? "Προφίλ" : "Διευθύνσεις μου"}
+            {t === "orders"
+              ? "Οι παραγγελίες μου"
+              : t === "profile"
+                ? "Προφίλ"
+                : t === "addresses"
+                  ? "Διευθύνσεις μου"
+                  : "Προσωπικά δεδομένα"}
           </button>
         ))}
       </div>
@@ -126,9 +133,90 @@ function AccountPage() {
         <OrdersList userId={session.id} accessToken={session.accessToken} />
       ) : tab === "profile" ? (
         <ProfileForm email={session.email} />
-      ) : (
+      ) : tab === "addresses" ? (
         <AddressesSection session={session} addresses={addresses} loading={addressLoading} />
+      ) : (
+        <PrivacySection userId={session.id} accessToken={session.accessToken} />
       )}
+    </div>
+  );
+}
+
+/** GDPR self-service: εξαγωγή δεδομένων (δικαίωμα φορητότητας) και οριστική διαγραφή λογαριασμού. */
+function PrivacySection({ userId, accessToken }: { userId: string; accessToken: string }) {
+  const [exporting, setExporting] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function handleExport() {
+    setExporting(true);
+    setError(null);
+    try {
+      const result = await exportMyData({ data: { userId, accessToken } });
+      const blob = new Blob([JSON.stringify(result, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `servera-data-${userId}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err: unknown) {
+      setError(userFacingMessage(err));
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  async function handleDelete() {
+    setDeleting(true);
+    setError(null);
+    try {
+      await deleteMyAccount({ data: { userId, accessToken } });
+      await authService.logout();
+      window.location.href = "/";
+    } catch (err: unknown) {
+      setError(userFacingMessage(err));
+      setDeleting(false);
+    }
+  }
+
+  return (
+    <div className="max-w-xl space-y-8">
+      <div className="space-y-2">
+        <h2 className="text-lg font-bold">Εξαγωγή δεδομένων</h2>
+        <p className="text-sm text-muted-foreground">
+          Κατεβάστε όλα τα προσωπικά δεδομένα που έχουμε για εσάς (διευθύνσεις, παραγγελίες) σε
+          αρχείο JSON.
+        </p>
+        <Button variant="outline" onClick={() => void handleExport()} disabled={exporting}>
+          {exporting ? "Προετοιμασία…" : "Λήψη των δεδομένων μου"}
+        </Button>
+      </div>
+
+      <div className="space-y-2 border-t pt-6">
+        <h2 className="text-lg font-bold text-destructive">Διαγραφή λογαριασμού</h2>
+        <p className="text-sm text-muted-foreground">
+          Θα διαγραφούν οριστικά ο λογαριασμός σύνδεσης και οι διευθύνσεις σας. Οι παραγγελίες σας
+          θα ανωνυμοποιηθούν (θα αφαιρεθούν τα προσωπικά σας στοιχεία) αλλά θα διατηρηθούν για
+          λογιστικούς λόγους. Αυτή η ενέργεια δεν αναιρείται.
+        </p>
+        {!confirmDelete ? (
+          <Button variant="destructive" onClick={() => setConfirmDelete(true)}>
+            Διαγραφή λογαριασμού
+          </Button>
+        ) : (
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="destructive" onClick={() => void handleDelete()} disabled={deleting}>
+              {deleting ? "Διαγραφή…" : "Ναι, διαγραφή οριστικά"}
+            </Button>
+            <Button variant="outline" onClick={() => setConfirmDelete(false)} disabled={deleting}>
+              Ακύρωση
+            </Button>
+          </div>
+        )}
+      </div>
+      {error && <p className="text-sm text-destructive">{error}</p>}
     </div>
   );
 }
