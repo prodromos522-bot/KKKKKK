@@ -5,10 +5,17 @@ import { computeTotals } from "./pricing";
 import type { ShippingMethod } from "./shipping";
 import { paypal } from "./paypal.server";
 import { resolveCoupon } from "./coupons.store";
+import { resolveVariant } from "./variants.store";
 
 const cartSchema = z.object({
   items: z
-    .array(z.object({ id: z.string().min(1).max(100), qty: z.number().int().min(1).max(99) }))
+    .array(
+      z.object({
+        id: z.string().min(1).max(100),
+        qty: z.number().int().min(1).max(99),
+        variantId: z.string().uuid().optional(),
+      }),
+    )
     .min(1)
     .max(100),
   shippingMethod: z.enum(["standard", "express"]).default("standard"),
@@ -23,11 +30,17 @@ const cartSchema = z.object({
 export const createPaypalOrder = createServerFn({ method: "POST" })
   .inputValidator((d) => cartSchema.parse(d))
   .handler(async ({ data }) => {
-    const lines = data.items.map((i) => {
-      const p = getProduct(i.id);
-      if (!p) throw new Error("Unknown product");
-      return { price: p.price, qty: i.qty };
-    });
+    const lines = await Promise.all(
+      data.items.map(async (i) => {
+        const p = getProduct(i.id);
+        if (!p) throw new Error("Unknown product");
+        if (i.variantId) {
+          const variant = await resolveVariant(p.id, i.variantId);
+          return { price: variant.price ?? p.price, qty: i.qty };
+        }
+        return { price: p.price, qty: i.qty };
+      }),
+    );
     const rawSubtotal = lines.reduce((sum, l) => sum + l.price * l.qty, 0);
     const resolvedCoupon = data.couponCode
       ? await resolveCoupon(data.couponCode, rawSubtotal)

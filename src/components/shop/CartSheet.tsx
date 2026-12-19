@@ -7,14 +7,22 @@ import { useCart } from "@/lib/cart";
 import { formatPrice } from "@/lib/pricing";
 import { FREE_SHIPPING_THRESHOLD } from "@/lib/shipping";
 
-export function QtyControl({ id, qty }: { id: string; qty: number }) {
+export function QtyControl({
+  id,
+  qty,
+  variantId,
+}: {
+  id: string;
+  qty: number;
+  variantId?: string;
+}) {
   const { setQty } = useCart();
   return (
     <div className="inline-flex items-center rounded-sm border">
       <button
         type="button"
         aria-label="Λιγότερα"
-        onClick={() => setQty(id, qty - 1)}
+        onClick={() => setQty(id, qty - 1, variantId)}
         className="p-1.5 hover:bg-secondary"
       >
         <Minus className="size-3" />
@@ -23,7 +31,7 @@ export function QtyControl({ id, qty }: { id: string; qty: number }) {
       <button
         type="button"
         aria-label="Περισσότερα"
-        onClick={() => setQty(id, qty + 1)}
+        onClick={() => setQty(id, qty + 1, variantId)}
         className="p-1.5 hover:bg-secondary"
       >
         <Plus className="size-3" />
@@ -78,8 +86,8 @@ export function CartSheet() {
               <FreeShippingBar />
             </div>
             <ul className="flex-1 divide-y overflow-y-auto px-5">
-              {items.map(({ product: p, qty }) => (
-                <li key={p.id} className="flex gap-3 py-4">
+              {items.map(({ product: p, qty, unitPrice, variantId, variantName }) => (
+                <li key={`${p.id}:${variantId ?? ""}`} className="flex gap-3 py-4">
                   <img
                     src={p.image}
                     alt=""
@@ -88,15 +96,15 @@ export function CartSheet() {
                   <div className="flex flex-1 flex-col gap-1">
                     <p className="text-xs font-bold uppercase">{p.brand}</p>
                     <p className="text-sm leading-snug">{p.name}</p>
-                    <p className="text-xs text-muted-foreground">{p.size}</p>
+                    <p className="text-xs text-muted-foreground">{variantName ?? p.size}</p>
                     <div className="mt-1 flex items-center justify-between">
-                      <QtyControl id={p.id} qty={qty} />
-                      <span className="text-sm font-bold">{formatPrice(p.price * qty)}</span>
+                      <QtyControl id={p.id} qty={qty} {...(variantId ? { variantId } : {})} />
+                      <span className="text-sm font-bold">{formatPrice(unitPrice * qty)}</span>
                     </div>
                   </div>
                   <button
                     type="button"
-                    onClick={() => remove(p.id)}
+                    onClick={() => remove(p.id, variantId)}
                     aria-label="Αφαίρεση"
                     className="self-start p-1 text-muted-foreground hover:text-foreground"
                   >

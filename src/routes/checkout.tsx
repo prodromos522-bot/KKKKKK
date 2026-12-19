@@ -65,11 +65,16 @@ function CheckoutPage() {
       .catch(() => setUserId(undefined));
   }, []);
   const totals = computeTotals(
-    items.map((i) => ({ price: i.product.price, qty: i.qty })),
+    items.map((i) => ({ price: i.unitPrice, qty: i.qty })),
     payment,
     shippingMethod,
     coupon?.discount ?? 0,
   );
+  const orderLines = items.map((i) => ({
+    id: i.product.id,
+    qty: i.qty,
+    ...(i.variantId ? { variantId: i.variantId } : {}),
+  }));
   const onlinePayment = paymentOptions.find((o) => o.id === payment)?.online ?? false;
 
   async function applyCoupon() {
@@ -79,7 +84,7 @@ function CheckoutPage() {
     setCouponError(null);
     try {
       const result = await validateCoupon({
-        data: { code, items: items.map((i) => ({ id: i.product.id, qty: i.qty })) },
+        data: { code, items: orderLines },
       });
       setCoupon({ code: result.code, discount: result.discount });
       setCouponStatus("idle");
@@ -103,7 +108,11 @@ function CheckoutPage() {
   // πριν αυτό έτρεχε αποκλειστικά στο browser tab του επισκέπτη, χωρίς κανένα
   // πραγματικό αποτέλεσμα πέρα από αυτό το ένα tab.
   useEffect(() => {
-    const lines = items.map((i) => ({ id: i.product.id, qty: i.qty }));
+    const lines = items.map((i) => ({
+      id: i.product.id,
+      qty: i.qty,
+      ...(i.variantId ? { variantId: i.variantId } : {}),
+    }));
     if (lines.length === 0) return;
     let cancelled = false;
     reserveCart({ data: { items: lines } })
@@ -123,8 +132,7 @@ function CheckoutPage() {
 
   // Έλεγχος αποθέματος πάλι πριν την τελική αποθήκευση (αφού μπορεί να άλλαξε στο μεταξύ)
   async function validateStockBeforeOrder() {
-    const lines = items.map((i) => ({ id: i.product.id, qty: i.qty }));
-    const result = await checkCartStock({ data: { items: lines } });
+    const result = await checkCartStock({ data: { items: orderLines } });
     if (!result.ok) {
       const message = "Το απόθεμα δεν επαρκεί για κάποιο από τα προϊόντα του καλαθιού σας.";
       setError(message);
@@ -153,9 +161,9 @@ function CheckoutPage() {
       items: items.map((i) => ({
         id: i.product.id,
         brand: i.product.brand,
-        name: i.product.name,
+        name: i.variantName ? `${i.product.name} (${i.variantName})` : i.product.name,
         qty: i.qty,
-        price: i.product.price,
+        price: i.unitPrice,
       })),
     };
     await saveOrderServer({
@@ -167,7 +175,7 @@ function CheckoutPage() {
         address: order.address,
         payment: order.payment,
         shippingMethod,
-        items: items.map((i) => ({ id: i.product.id, qty: i.qty })),
+        items: orderLines,
         ...(paymentIntentId ? { paymentIntentId } : {}),
         ...(userId ? { userId } : {}),
         ...(coupon ? { couponCode: coupon.code } : {}),
@@ -336,13 +344,14 @@ function CheckoutPage() {
       <aside className="h-fit space-y-4 rounded-sm border p-5 lg:sticky lg:top-40">
         <h2 className="text-lg font-bold">Η παραγγελία σας</h2>
         <ul className="divide-y text-sm">
-          {items.map(({ product: p, qty }) => (
-            <li key={p.id} className="flex items-center gap-3 py-3">
+          {items.map(({ product: p, qty, unitPrice, variantId, variantName }) => (
+            <li key={`${p.id}:${variantId ?? ""}`} className="flex items-center gap-3 py-3">
               <img src={p.image} alt="" className="size-12 rounded-sm border object-contain p-1" />
               <span className="flex-1">
                 {qty}× <b>{p.brand}</b> {p.name}
+                {variantName ? ` (${variantName})` : ""}
               </span>
-              <span className="font-semibold">{formatPrice(p.price * qty)}</span>
+              <span className="font-semibold">{formatPrice(unitPrice * qty)}</span>
             </li>
           ))}
         </ul>
@@ -461,7 +470,7 @@ function CheckoutPage() {
           <PaypalButton
             key={`${payment}-${coupon?.code ?? ""}`}
             funding={payment === "card" ? "card" : "paypal"}
-            items={items.map((i) => ({ id: i.product.id, qty: i.qty }))}
+            items={orderLines}
             shippingMethod={shippingMethod}
             {...(coupon ? { couponCode: coupon.code } : {})}
             validate={() => formRef.current?.reportValidity() ?? false}

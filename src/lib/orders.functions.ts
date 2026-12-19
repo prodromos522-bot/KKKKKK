@@ -13,6 +13,7 @@ import {
 import { ShopError, ERROR_CODES, requireAdminPassword } from "./errors";
 import { logShopError } from "./error-log.store";
 import { resolveCoupon, incrementCouponUsage } from "./coupons.store";
+import { resolveVariant, assertVariantStock, decrementVariantStock } from "./variants.store";
 import {
   assertTransition,
   ORDER_STATUSES,
@@ -37,7 +38,14 @@ const orderInput = z.object({
   address: z.string().min(1).max(500),
   payment: z.enum(PAYMENT_METHODS),
   items: z
-    .array(z.object({ id: z.string().min(1).max(100), qty: z.number().int().min(1).max(99) }))
+    .array(
+      z.object({
+        id: z.string().min(1).max(100),
+        qty: z.number().int().min(1).max(99),
+        /** Προαιρετική παραλλαγή (π.χ. "50 ml") — επαληθεύεται ΠΑΝΤΑ ξανά server-side. */
+        variantId: z.string().uuid().optional(),
+      }),
+    )
     .min(1)
     .max(100),
   /** PayPal order id — ο server εκτελεί το capture αφού αποθηκεύσει pending order. */
@@ -64,21 +72,52 @@ const orderInput = z.object({
 export const saveOrderServer = createServerFn({ method: "POST" })
   .inputValidator((d) => orderInput.parse(d))
   .handler(async ({ data }) => {
-    const items = data.items.map((i) => {
-      const p = getProduct(i.id);
-      if (!p) {
-        throw new ShopError({
-          domain: "inventory",
-          code: ERROR_CODES.UNKNOWN_PRODUCT,
-          message: "Ένα προϊόν στο καλάθι δεν υπάρχει.",
-          status: 400,
-        });
-      }
-      return { id: p.id, brand: p.brand, name: p.name, qty: i.qty, price: p.price };
-    });
+    const items = await Promise.all(
+      data.items.map(async (i) => {
+        const p = getProduct(i.id);
+        if (!p) {
+          throw new ShopError({
+            domain: "inventory",
+            code: ERROR_CODES.UNKNOWN_PRODUCT,
+            message: "Ένα προϊόν στο καλάθι δεν υπάρχει.",
+            status: 400,
+          });
+        }
+        // Παραλλαγή (προαιρετική) — η τιμή/το όνομα προκύπτουν ΠΑΝΤΑ από τη
+        // βάση, ποτέ από ό,τι έστειλε ο browser.
+        if (i.variantId) {
+          const variant = await resolveVariant(p.id, i.variantId);
+          return {
+            id: p.id,
+            brand: p.brand,
+            name: variant.name ? `${p.name} (${variant.name})` : p.name,
+            qty: i.qty,
+            price: variant.price ?? p.price,
+            variantId: variant.id as string | undefined,
+            variantSku: variant.sku as string | undefined,
+          };
+        }
+        return {
+          id: p.id,
+          brand: p.brand,
+          name: p.name,
+          qty: i.qty,
+          price: p.price,
+          variantId: undefined as string | undefined,
+          variantSku: undefined as string | undefined,
+        };
+      }),
+    );
 
-    // 1. Απόθεμα — απορρίπτει πριν φτάσει σε πληρωμή.
-    await assertStockDb(items);
+    // 1. Απόθεμα — απορρίπτει πριν φτάσει σε πληρωμή. Οι γραμμές με
+    // παραλλαγή ελέγχονται ξεχωριστά (το δικό τους stock column), οι
+    // υπόλοιπες μέσω του κυρίως inventory table.
+    const plainItems = items.filter((i) => !i.variantId);
+    const variantItems = items.filter((i) => Boolean(i.variantId));
+    await assertStockDb(plainItems);
+    await assertVariantStock(
+      variantItems.map((i) => ({ variantId: i.variantId as string, qty: i.qty })),
+    );
 
     // 1β. Κωδικός έκπτωσης (προαιρετικός) — επαληθεύεται ξανά εδώ πάνω στο
     // πραγματικό subtotal από τον κατάλογο. Αν δεν είναι πλέον έγκυρος (π.χ.
@@ -241,7 +280,10 @@ export const saveOrderServer = createServerFn({ method: "POST" })
     }
 
     // 4. Μείωση αποθέματος μόνο μετά επιτυχημένη καταχώρηση.
-    await decrementStockDb(items);
+    await decrementStockDb(plainItems);
+    await decrementVariantStock(
+      variantItems.map((i) => ({ variantId: i.variantId as string, qty: i.qty })),
+    );
 
     // 5. Low-stock ειδοποίηση admin (email μέσω notification service).
     // Σε try/catch: η παραγγελία έχει ήδη αποθηκευτεί και πληρωθεί επιτυχώς —

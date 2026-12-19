@@ -16,14 +16,37 @@ const STORAGE_KEY = "servera-cart-v1";
 interface CartItem {
   id: string;
   qty: number;
+  /** Προαιρετική παραλλαγή (π.χ. "50 ml") — null/absent = βασικό προϊόν. */
+  variantId?: string;
+  variantName?: string;
+  variantSku?: string;
+  /** Τιμή παραλλαγής από τη βάση· null σημαίνει "ίδια τιμή με το βασικό προϊόν". */
+  variantPrice?: number | null;
+}
+
+export interface CartLine {
+  product: Product;
+  qty: number;
+  variantId?: string;
+  variantName?: string;
+  variantSku?: string;
+  /** Η πραγματική μοναδιαία τιμή που θα χρεωθεί (παραλλαγή ή βασικό προϊόν). */
+  unitPrice: number;
+}
+
+export interface VariantSelection {
+  id: string;
+  name: string;
+  sku: string;
+  price: number | null;
 }
 
 interface CartContextValue {
-  items: { product: Product; qty: number }[];
+  items: CartLine[];
   count: number;
-  add: (id: string, qty?: number) => void;
-  setQty: (id: string, qty: number) => void;
-  remove: (id: string) => void;
+  add: (id: string, qty?: number, variant?: VariantSelection) => void;
+  setQty: (id: string, qty: number, variantId?: string) => void;
+  remove: (id: string, variantId?: string) => void;
   clear: () => void;
   open: boolean;
   setOpen: (open: boolean) => void;
@@ -60,22 +83,44 @@ export function CartProvider({ children }: { children: ReactNode }) {
     if (loaded) localStorage.setItem(STORAGE_KEY, JSON.stringify({ items: raw, wishlist }));
   }, [raw, wishlist, loaded]);
 
-  const add = useCallback((id: string, qty = 1) => {
+  const add = useCallback((id: string, qty = 1, variant?: VariantSelection) => {
     setRaw((prev) => {
-      const found = prev.find((i) => i.id === id);
+      const found = prev.find((i) => i.id === id && (i.variantId ?? undefined) === variant?.id);
       if (found)
-        return prev.map((i) => (i.id === id ? { ...i, qty: Math.min(99, i.qty + qty) } : i));
-      return [...prev, { id, qty }];
+        return prev.map((i) => (i === found ? { ...i, qty: Math.min(99, i.qty + qty) } : i));
+      return [
+        ...prev,
+        variant
+          ? {
+              id,
+              qty,
+              variantId: variant.id,
+              variantName: variant.name,
+              variantSku: variant.sku,
+              variantPrice: variant.price,
+            }
+          : { id, qty },
+      ];
     });
   }, []);
-  const setQty = useCallback((id: string, qty: number) => {
+  const setQty = useCallback((id: string, qty: number, variantId?: string) => {
     setRaw((prev) =>
       qty <= 0
-        ? prev.filter((i) => i.id !== id)
-        : prev.map((i) => (i.id === id ? { ...i, qty: Math.min(99, qty) } : i)),
+        ? prev.filter((i) => !(i.id === id && (i.variantId ?? undefined) === variantId))
+        : prev.map((i) =>
+            i.id === id && (i.variantId ?? undefined) === variantId
+              ? { ...i, qty: Math.min(99, qty) }
+              : i,
+          ),
     );
   }, []);
-  const remove = useCallback((id: string) => setRaw((prev) => prev.filter((i) => i.id !== id)), []);
+  const remove = useCallback(
+    (id: string, variantId?: string) =>
+      setRaw((prev) =>
+        prev.filter((i) => !(i.id === id && (i.variantId ?? undefined) === variantId)),
+      ),
+    [],
+  );
   const clear = useCallback(() => setRaw([]), []);
   const toggleWish = useCallback(
     (id: string) =>
@@ -85,10 +130,23 @@ export function CartProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<CartContextValue>(() => {
     const items = raw
-      .map((i) => ({ product: getProduct(i.id), qty: i.qty }))
-      .filter((i): i is { product: Product; qty: number } => !!i.product);
+      .map((i) => {
+        const product = getProduct(i.id);
+        if (!product) return null;
+        const unitPrice = i.variantId ? (i.variantPrice ?? product.price) : product.price;
+        const line: CartLine = {
+          product,
+          qty: i.qty,
+          unitPrice,
+          ...(i.variantId ? { variantId: i.variantId } : {}),
+          ...(i.variantName ? { variantName: i.variantName } : {}),
+          ...(i.variantSku ? { variantSku: i.variantSku } : {}),
+        };
+        return line;
+      })
+      .filter((i): i is CartLine => !!i);
     const totals = computeTotals(
-      items.map((i) => ({ price: i.product.price, qty: i.qty })),
+      items.map((i) => ({ price: i.unitPrice, qty: i.qty })),
       "card",
       shippingMethod,
     );

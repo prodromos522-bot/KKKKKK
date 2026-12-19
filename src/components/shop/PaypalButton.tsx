@@ -48,7 +48,7 @@ export function PaypalButton({
   onPaid,
 }: {
   funding: "paypal" | "card";
-  items: { id: string; qty: number }[];
+  items: { id: string; qty: number; variantId?: string }[];
   shippingMethod: "standard" | "express";
   couponCode?: string;
   validate: () => boolean;

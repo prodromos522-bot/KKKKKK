@@ -20,7 +20,9 @@ import { Stars } from "@/components/shop/Stars";
 import { PaymentLogoStrip } from "@/components/shop/PaymentLogos";
 import { useCart } from "@/lib/cart";
 import { products, type Product } from "@/lib/products";
-import { getProductDetail } from "@/lib/product-detail.functions";
+import { getProductDetail, type ProductDetail } from "@/lib/product-detail.functions";
+
+type ProductVariant = ProductDetail["variants"][number];
 import { formatPrice } from "@/lib/pricing";
 import { cn } from "@/lib/utils";
 
@@ -62,6 +64,12 @@ function ProductPage() {
   const { product: p } = Route.useLoaderData();
   const { add, setOpen, wishlist, toggleWish } = useCart();
   const [qty, setQty] = useState(1);
+  const [selectedVariantId, setSelectedVariantId] = useState<string | null>(null);
+  const selectedVariant = selectedVariantId
+    ? (p.variants.find((v: ProductVariant) => v.id === selectedVariantId) ?? null)
+    : null;
+  const effectivePrice = selectedVariant?.price ?? p.price;
+  const effectiveStock = selectedVariant ? selectedVariant.stock : p.stock;
   const [activeImage, setActiveImage] = useState(0);
   const [zoomOpen, setZoomOpen] = useState(false);
   const [activeSection, setActiveSection] = useState("description");
@@ -79,9 +87,11 @@ function ProductPage() {
         )
         .slice(0, 10);
   const discount =
-    p.oldPrice && p.oldPrice > p.price ? Math.round((1 - p.price / p.oldPrice) * 100) : 0;
+    !selectedVariant && p.oldPrice && p.oldPrice > p.price
+      ? Math.round((1 - p.price / p.oldPrice) * 100)
+      : 0;
   const specs = Object.entries(p.specifications ?? {});
-  const maxQty = p.stock === null ? 10 : Math.max(1, Math.min(10, p.stock));
+  const maxQty = effectiveStock === null ? 10 : Math.max(1, Math.min(10, effectiveStock));
   const sections = [
     { id: "description", label: "Περιγραφή", visible: true },
     { id: "specifications", label: "Χαρακτηριστικά", visible: specs.length > 0 },
@@ -263,9 +273,9 @@ function ProductPage() {
                 <span
                   className={cn("text-3xl font-bold tracking-tight", discount > 0 && "text-sale")}
                 >
-                  {formatPrice(p.price)}
+                  {formatPrice(effectivePrice)}
                 </span>
-                {p.oldPrice && discount > 0 && (
+                {!selectedVariant && p.oldPrice && discount > 0 && (
                   <span className="text-base text-muted-foreground line-through">
                     {formatPrice(p.oldPrice)}
                   </span>
@@ -279,31 +289,80 @@ function ProductPage() {
               <p className="mt-1 text-xs text-muted-foreground">Συμπεριλαμβάνεται ΦΠΑ</p>
             </div>
 
-            {p.size && (
+            {p.variants.length > 0 ? (
               <div className="mt-6">
-                <p className="mb-2 text-sm font-semibold">Μέγεθος / συσκευασία</p>
-                <span className="inline-flex min-h-10 items-center rounded-sm border border-foreground px-4 text-sm font-medium">
-                  {p.size}
-                </span>
-                {p.variants.length > 0 && (
+                <p className="mb-2 text-sm font-semibold">Παραλλαγή</p>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedVariantId(null);
+                      setQty(1);
+                    }}
+                    className={cn(
+                      "inline-flex min-h-10 items-center rounded-sm border px-4 text-sm font-medium transition",
+                      !selectedVariant
+                        ? "border-foreground bg-foreground text-background"
+                        : "border-input hover:border-foreground",
+                    )}
+                  >
+                    {p.size || "Βασικό"}
+                  </button>
+                  {p.variants.map((variant: ProductVariant) => {
+                    const outOfStock = variant.stock <= 0;
+                    return (
+                      <button
+                        key={variant.id}
+                        type="button"
+                        disabled={outOfStock}
+                        onClick={() => {
+                          setSelectedVariantId(variant.id);
+                          setQty(1);
+                        }}
+                        className={cn(
+                          "inline-flex min-h-10 items-center gap-1.5 rounded-sm border px-4 text-sm font-medium transition",
+                          outOfStock
+                            ? "cursor-not-allowed border-input text-muted-foreground line-through"
+                            : selectedVariantId === variant.id
+                              ? "border-foreground bg-foreground text-background"
+                              : "border-input hover:border-foreground",
+                        )}
+                      >
+                        {variant.name}
+                        {variant.price != null && variant.price !== p.price && (
+                          <span className="text-xs opacity-80">{formatPrice(variant.price)}</span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+                {selectedVariant && (
                   <p className="mt-2 text-xs text-muted-foreground">
-                    Υπάρχουν επιπλέον παραλλαγές στη βάση δεδομένων. Η επιλογή τους θα ενεργοποιηθεί
-                    μαζί με τη σύνδεσή τους στο καλάθι και στο απόθεμα.
+                    Κωδικός: {selectedVariant.sku}
                   </p>
                 )}
               </div>
+            ) : (
+              p.size && (
+                <div className="mt-6">
+                  <p className="mb-2 text-sm font-semibold">Μέγεθος / συσκευασία</p>
+                  <span className="inline-flex min-h-10 items-center rounded-sm border border-foreground px-4 text-sm font-medium">
+                    {p.size}
+                  </span>
+                </div>
+              )
             )}
 
             <div className="mt-6">
               <div className="mb-2 flex items-center justify-between">
                 <span className="text-sm font-semibold">Διαθεσιμότητα</span>
-                {p.stock === null ? (
+                {effectiveStock === null ? (
                   <span className="text-xs text-muted-foreground">
                     Επιβεβαίωση κατά την παραγγελία
                   </span>
-                ) : p.stock > 0 ? (
+                ) : effectiveStock > 0 ? (
                   <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700">
-                    <CheckCircle2 className="size-4" /> Άμεσα διαθέσιμο ({p.stock})
+                    <CheckCircle2 className="size-4" /> Άμεσα διαθέσιμο ({effectiveStock})
                   </span>
                 ) : (
                   <span className="text-xs font-semibold text-destructive">
@@ -323,7 +382,7 @@ function ProductPage() {
                   onChange={(event) => setQty(Number(event.target.value))}
                   aria-label="Ποσότητα"
                   className="h-12 w-[88px] rounded-sm border bg-background px-3 text-sm"
-                  disabled={p.stock === 0 || !p.canAddToCart}
+                  disabled={effectiveStock === 0 || !p.canAddToCart}
                 >
                   {Array.from({ length: maxQty }, (_, index) => index + 1).map((number) => (
                     <option key={number} value={number}>
@@ -335,10 +394,25 @@ function ProductPage() {
                   size="xl"
                   variant="sale"
                   className="h-12 flex-1 text-sm font-semibold"
-                  disabled={p.stock === 0}
+                  disabled={effectiveStock === 0 || !p.canAddToCart}
                   onClick={() => {
-                    add(p.id, qty);
-                    toast.success("Προστέθηκε στο καλάθι", { description: `${p.brand} ${p.name}` });
+                    add(
+                      p.id,
+                      qty,
+                      selectedVariant
+                        ? {
+                            id: selectedVariant.id,
+                            name: selectedVariant.name,
+                            sku: selectedVariant.sku,
+                            price: selectedVariant.price,
+                          }
+                        : undefined,
+                    );
+                    toast.success("Προστέθηκε στο καλάθι", {
+                      description: selectedVariant
+                        ? `${p.brand} ${p.name} (${selectedVariant.name})`
+                        : `${p.brand} ${p.name}`,
+                    });
                     setOpen(true);
                   }}
                 >

@@ -138,10 +138,27 @@ create table if not exists public.product_variants (
   sku text unique not null,
   price numeric(10,2),
   stock int not null default 0,
+  active boolean not null default true,
+  sort_order int not null default 0,
   created_at timestamptz not null default now()
 );
 
 alter table public.product_variants enable row level security;
+
+-- Ατομική (race-safe) μείωση αποθέματος παραλλαγής — ίδια λογική με το
+-- increment_coupon_usage παραπάνω: ένα conditional UPDATE αντί για
+-- read-then-write, ώστε δύο ταυτόχρονες παραγγελίες να μην μπορούν ποτέ να
+-- πάνε το stock κάτω από το μηδέν.
+create or replace function public.decrement_variant_stock(p_variant_id uuid, p_qty int)
+returns boolean as $$
+declare did_update boolean := false;
+begin
+  update public.product_variants set stock = stock - p_qty
+  where id = p_variant_id and stock >= p_qty
+  returning true into did_update;
+  return coalesce(did_update, false);
+end;
+$$ language plpgsql security definer;
 
 -- =========================================================
 -- PAYMENTS (one row per payment attempt)
