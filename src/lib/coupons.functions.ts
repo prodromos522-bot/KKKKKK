@@ -4,6 +4,7 @@ import { getProduct } from "./products";
 import { subtotalOf } from "./pricing";
 import { resolveCoupon } from "./coupons.store";
 import { resolveVariant } from "./variants.store";
+import { enforceRateLimit } from "./rate-limit.server";
 import { getSupabaseAdmin } from "./supabase.server";
 import { ShopError, ERROR_CODES, requireAdminPassword } from "./errors";
 import { logShopError } from "./error-log.store";
@@ -28,6 +29,8 @@ const cartLines = z
 export const validateCoupon = createServerFn({ method: "POST" })
   .inputValidator((d) => z.object({ code: z.string().min(1).max(50), items: cartLines }).parse(d))
   .handler(async ({ data }) => {
+    // Αποτρέπει brute-force δοκιμή πολλών κωδικών έκπτωσης από το ίδιο IP.
+    enforceRateLimit("coupons/validate", { max: 20, windowMs: 60_000 });
     const lines = await Promise.all(
       data.items.map(async (i) => {
         const p = getProduct(i.id);

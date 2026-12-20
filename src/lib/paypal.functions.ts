@@ -6,6 +6,7 @@ import type { ShippingMethod } from "./shipping";
 import { paypal } from "./paypal.server";
 import { resolveCoupon } from "./coupons.store";
 import { resolveVariant } from "./variants.store";
+import { enforceRateLimit } from "./rate-limit.server";
 
 const cartSchema = z.object({
   items: z
@@ -30,6 +31,9 @@ const cartSchema = z.object({
 export const createPaypalOrder = createServerFn({ method: "POST" })
   .inputValidator((d) => cartSchema.parse(d))
   .handler(async ({ data }) => {
+    // Αποτρέπει card-testing / άσκοπο φορτίο στο PayPal API από επαναλαμβανόμενα
+    // αιτήματα δημιουργίας παραγγελίας από το ίδιο IP.
+    enforceRateLimit("paypal/create-order", { max: 12, windowMs: 60_000 });
     const lines = await Promise.all(
       data.items.map(async (i) => {
         const p = getProduct(i.id);

@@ -14,6 +14,7 @@ import { ShopError, ERROR_CODES, requireAdminPassword } from "./errors";
 import { logShopError } from "./error-log.store";
 import { resolveCoupon, incrementCouponUsage } from "./coupons.store";
 import { resolveVariant, assertVariantStock, decrementVariantStock } from "./variants.store";
+import { enforceRateLimit } from "./rate-limit.server";
 import {
   assertTransition,
   ORDER_STATUSES,
@@ -72,6 +73,9 @@ const orderInput = z.object({
 export const saveOrderServer = createServerFn({ method: "POST" })
   .inputValidator((d) => orderInput.parse(d))
   .handler(async ({ data }) => {
+    // Αποτρέπει επαναλαμβανόμενη καταχώρηση παραγγελιών/πληρωμών από το ίδιο IP
+    // σε σύντομο διάστημα (π.χ. card testing, bug σε client retry loop).
+    enforceRateLimit("orders/save", { max: 12, windowMs: 60_000 });
     const items = await Promise.all(
       data.items.map(async (i) => {
         const p = getProduct(i.id);
