@@ -1,6 +1,6 @@
 # SERVERA
 
-κανε μου εναιδιο website με ονομα SERVERA
+Ηλεκτρονικό κατάστημα (TanStack React Start + Supabase + PayPal).
 
 ## Development
 

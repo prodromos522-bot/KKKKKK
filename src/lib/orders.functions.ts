@@ -218,12 +218,7 @@ export const saveOrderServer = createServerFn({ method: "POST" })
         data.paymentIntentId!,
         totals.total,
       );
-      if (
-        !result.ok ||
-        !result.transactionId ||
-        Math.round((result.amount ?? 0) * 100) !== Math.round(totals.total * 100) ||
-        result.currency !== "EUR"
-      ) {
+      if (!result.ok || !result.transactionId) {
         logShopError(result.error ?? new Error("PayPal capture not verified"), {
           stage: "saveOrderServer.capture",
           number: data.number,
@@ -232,6 +227,31 @@ export const saveOrderServer = createServerFn({ method: "POST" })
         throw new ShopError({
           domain: "payment",
           code: ERROR_CODES.PAYMENT_PROVIDER_FAILED,
+          message: "Η πληρωμή δεν επιβεβαιώθηκε. Η παραγγελία παραμένει σε εκκρεμότητα για έλεγχο.",
+          status: 402,
+        });
+      }
+      // Ξεχωριστός, πιο συγκεκριμένος έλεγχος: ο provider επιβεβαίωσε την
+      // πληρωμή, αλλά το ποσό/νόμισμα που χρεώθηκε δεν ταιριάζει με αυτό που
+      // περιμέναμε — ύποπτο σενάριο (π.χ. χειραγώγηση αιτήματος) που αξίζει
+      // δικό του, ξεχωριστό alert από μια απλή αποτυχία του provider.
+      if (
+        Math.round((result.amount ?? 0) * 100) !== Math.round(totals.total * 100) ||
+        result.currency !== "EUR"
+      ) {
+        logShopError(
+          new Error(
+            `Captured amount/currency mismatch: expected ${totals.total} EUR, got ${result.amount} ${result.currency}`,
+          ),
+          {
+            stage: "saveOrderServer.capture",
+            number: data.number,
+            paymentIntentId: data.paymentIntentId,
+          },
+        );
+        throw new ShopError({
+          domain: "payment",
+          code: ERROR_CODES.PAYMENT_AMOUNT_MISMATCH,
           message: "Η πληρωμή δεν επιβεβαιώθηκε. Η παραγγελία παραμένει σε εκκρεμότητα για έλεγχο.",
           status: 402,
         });
