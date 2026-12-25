@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getProduct } from "./products";
+import { newOrderNumber } from "./orders";
 import { computeTotals, type PaymentMethod } from "./pricing";
 import { getSupabaseAdmin } from "./supabase.server";
 import { paymentService } from "./payment.service";
@@ -28,7 +29,6 @@ import { sendNotification, type NotificationKind } from "./notification.service"
 const PAYMENT_METHODS = ["card", "paypal", "bank"] as const;
 
 const orderInput = z.object({
-  number: z.string().min(1).max(20),
   name: z.string().min(1).max(200),
   email: z.string().email().max(200),
   phone: z
@@ -152,24 +152,42 @@ export const saveOrderServer = createServerFn({ method: "POST" })
       });
     }
     const supabase = getSupabaseAdmin();
-    const { error: insertError } = await supabase.from("orders").insert({
-      number: data.number,
-      name: data.name,
-      email: data.email,
-      phone: data.phone,
-      address: data.address,
-      payment: data.payment,
-      shipping_method: data.shippingMethod,
-      total: totals.total,
-      items,
-      paypal_capture_id: null,
-      status: STATUS_INITIAL,
-      user_id: data.userId ?? null,
-      coupon_code: resolvedCoupon?.code ?? null,
-      discount: totals.discount,
-    });
+    // Ο αριθμός παραγγελίας παράγεται ΠΑΝΤΑ εδώ, ποτέ δεν εμπιστευόμαστε έναν
+    // αριθμό που θα έστελνε ο browser (θα μπορούσε να προβλέψει/συγκρουστεί
+    // επίτηδες με αριθμό άλλης παραγγελίας). Σε σπάνια σύγκρουση μοναδικότητας
+    // (23505) ξαναδοκιμάζουμε με νέο τυχαίο αριθμό.
+    let orderNumber = newOrderNumber();
+    let insertError: { code?: string; message?: string } | null = null;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const { error } = await supabase.from("orders").insert({
+        number: orderNumber,
+        name: data.name,
+        email: data.email,
+        phone: data.phone,
+        address: data.address,
+        payment: data.payment,
+        shipping_method: data.shippingMethod,
+        total: totals.total,
+        items,
+        paypal_capture_id: null,
+        status: STATUS_INITIAL,
+        user_id: data.userId ?? null,
+        coupon_code: resolvedCoupon?.code ?? null,
+        discount: totals.discount,
+      });
+      if (!error) {
+        insertError = null;
+        break;
+      }
+      insertError = error;
+      if (error.code === "23505") {
+        orderNumber = newOrderNumber();
+        continue;
+      }
+      break;
+    }
     if (insertError) {
-      logShopError(insertError, { stage: "saveOrderServer.insertPending", number: data.number });
+      logShopError(insertError, { stage: "saveOrderServer.insertPending", number: orderNumber });
       throw new ShopError({
         domain: "order",
         code: ERROR_CODES.ORDER_SAVE_FAILED,
@@ -192,7 +210,7 @@ export const saveOrderServer = createServerFn({ method: "POST" })
       // Γράφουμε payment attempt ΠΡΙΝ το capture. Αν η σύνδεση χαθεί στη
       // διάρκεια της χρέωσης, το PayPal order id μένει διαθέσιμο για συμφωνία.
       const { error: attemptError } = await supabase.from("payments").insert({
-        order_number: data.number,
+        order_number: orderNumber,
         provider: "paypal",
         provider_intent_id: data.paymentIntentId,
         amount: totals.total,
@@ -202,7 +220,7 @@ export const saveOrderServer = createServerFn({ method: "POST" })
       if (attemptError) {
         logShopError(attemptError, {
           stage: "saveOrderServer.paymentAttempt",
-          number: data.number,
+          number: orderNumber,
         });
         throw new ShopError({
           domain: "payment",
@@ -221,7 +239,7 @@ export const saveOrderServer = createServerFn({ method: "POST" })
       if (!result.ok || !result.transactionId) {
         logShopError(result.error ?? new Error("PayPal capture not verified"), {
           stage: "saveOrderServer.capture",
-          number: data.number,
+          number: orderNumber,
           paymentIntentId: data.paymentIntentId,
         });
         throw new ShopError({
@@ -245,7 +263,7 @@ export const saveOrderServer = createServerFn({ method: "POST" })
           ),
           {
             stage: "saveOrderServer.capture",
-            number: data.number,
+            number: orderNumber,
             paymentIntentId: data.paymentIntentId,
           },
         );
@@ -261,12 +279,12 @@ export const saveOrderServer = createServerFn({ method: "POST" })
       const { error: paymentUpdateError } = await supabase
         .from("payments")
         .update({ provider_capture_id: captureId, status: "captured" })
-        .eq("order_number", data.number)
+        .eq("order_number", orderNumber)
         .eq("provider_intent_id", data.paymentIntentId);
       if (paymentUpdateError) {
         logShopError(paymentUpdateError, {
           stage: "saveOrderServer.paymentRecord",
-          number: data.number,
+          number: orderNumber,
           captureId,
         });
       }
@@ -274,11 +292,11 @@ export const saveOrderServer = createServerFn({ method: "POST" })
       const { error: paidUpdateError } = await supabase
         .from("orders")
         .update({ status: STATUS_AFTER_PAYMENT, paypal_capture_id: captureId })
-        .eq("number", data.number);
+        .eq("number", orderNumber);
       if (paidUpdateError) {
         logShopError(paidUpdateError, {
           stage: "saveOrderServer.markPaid",
-          number: data.number,
+          number: orderNumber,
           captureId,
         });
         throw new ShopError({
@@ -294,12 +312,12 @@ export const saveOrderServer = createServerFn({ method: "POST" })
 
       try {
         await sendNotification("payment-confirmation", data.email, {
-          orderNumber: data.number,
+          orderNumber: orderNumber,
           amount: totals.total,
           transactionId: captureId,
         });
       } catch (err) {
-        logShopError(err, { stage: "saveOrderServer.paymentConfirmation", number: data.number });
+        logShopError(err, { stage: "saveOrderServer.paymentConfirmation", number: orderNumber });
       }
     }
 
@@ -318,28 +336,28 @@ export const saveOrderServer = createServerFn({ method: "POST" })
         await sendNotification("low-stock", "admin", {
           productId: id,
           threshold: LOW_STOCK_THRESHOLD,
-          orderNumber: data.number,
+          orderNumber: orderNumber,
         });
       }
     } catch (err) {
-      logShopError(err, { stage: "saveOrderServer.lowStockNotification", number: data.number });
+      logShopError(err, { stage: "saveOrderServer.lowStockNotification", number: orderNumber });
     }
 
     // 6. Email επιβεβαίωσης παραγγελίας στον πελάτη. Αν αποτύχει, η
     // παραγγελία έχει ήδη αποθηκευτεί — απλώς το καταγράφουμε.
     try {
       await sendNotification("order-confirmation", data.email, {
-        orderNumber: data.number,
+        orderNumber: orderNumber,
         total: totals.total,
         items: items.map((i) => ({ name: i.name, qty: i.qty, price: i.price })),
         shippingMethod: data.shippingMethod,
         payment: data.payment,
       });
     } catch (err) {
-      logShopError(err, { stage: "saveOrderServer.orderConfirmation", number: data.number });
+      logShopError(err, { stage: "saveOrderServer.orderConfirmation", number: orderNumber });
     }
 
-    return { ok: true as const, status, captureId: captureId ?? null };
+    return { ok: true as const, status, captureId: captureId ?? null, number: orderNumber };
   });
 
 /**

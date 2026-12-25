@@ -56,7 +56,6 @@ import { assertStockDb, decrementStockDb, lowStockIdsDb } from "../lib/inventory
 import { ShopError, ERROR_CODES } from "../lib/errors";
 
 const VALID_INPUT = {
-  number: "SV12345678",
   name: "Τεστ Πελάτης",
   email: "test@example.com",
   phone: "2100000000",
@@ -113,9 +112,14 @@ describe("saveOrderServer", () => {
     });
     vi.mocked(lowStockIdsDb).mockResolvedValue([]);
 
-    const result = (await callSaveOrder(VALID_INPUT)) as { ok: boolean; captureId: string | null };
+    const result = (await callSaveOrder(VALID_INPUT)) as {
+      ok: boolean;
+      captureId: string | null;
+      number: string;
+    };
     expect(result.ok).toBe(true);
     expect(result.captureId).toBe("cap-1");
+    expect(result.number).toMatch(/^SV/);
 
     // capture κλήθηκε με τη μέθοδο και το intent
     expect(paymentService.capturePayment).toHaveBeenCalledWith("paypal", "intent-123", 13.3);

@@ -6,7 +6,7 @@ import { FreeShippingBar } from "@/components/shop/CartSheet";
 import { PaymentLogo } from "@/components/shop/PaymentLogos";
 import { PaypalButton } from "@/components/shop/PaypalButton";
 import { useCart } from "@/lib/cart";
-import { newOrderNumber, saveOrder, type Order } from "@/lib/orders";
+import { saveOrder, type Order } from "@/lib/orders";
 import { saveOrderServer } from "@/lib/orders.functions";
 import { authService } from "@/lib/auth.service";
 import { userFacingMessage } from "@/lib/errors";
@@ -149,13 +149,35 @@ function CheckoutPage() {
       throw new Error("Δεν βρέθηκε η ταυτότητα της πληρωμής.");
     }
     const f = new FormData(form);
-    const number = newOrderNumber();
+    const name = String(f.get("name"));
+    const email = String(f.get("email"));
+    const phone = String(f.get("phone"));
+    const address = `${f.get("address")}, ${f.get("zip")} ${f.get("city")}`;
+    // Ο αριθμός παραγγελίας τον αποφασίζει ΠΑΝΤΑ ο server (saveOrderServer) —
+    // δεν εμπιστευόμαστε πλέον κάποιον client-generated αριθμό, ώστε να μην
+    // μπορεί κανείς να "κλέψει"/προβλέψει αριθμούς άλλων παραγγελιών.
+    const result = await saveOrderServer({
+      data: {
+        name,
+        email,
+        phone,
+        address,
+        payment,
+        shippingMethod,
+        items: orderLines,
+        ...(paymentIntentId ? { paymentIntentId } : {}),
+        ...(userId ? { userId } : {}),
+        ...(coupon ? { couponCode: coupon.code } : {}),
+      },
+    });
+    const number = result.number;
     const order: Order = {
       number,
       date: new Date().toISOString(),
-      name: String(f.get("name")),
-      email: String(f.get("email")),
-      address: `${f.get("address")}, ${f.get("zip")} ${f.get("city")}`,
+      name,
+      email,
+      phone,
+      address,
       payment,
       total: totals.total,
       items: items.map((i) => ({
@@ -166,21 +188,6 @@ function CheckoutPage() {
         price: i.unitPrice,
       })),
     };
-    await saveOrderServer({
-      data: {
-        number: order.number,
-        name: order.name,
-        email: order.email,
-        phone: String(f.get("phone")),
-        address: order.address,
-        payment: order.payment,
-        shippingMethod,
-        items: orderLines,
-        ...(paymentIntentId ? { paymentIntentId } : {}),
-        ...(userId ? { userId } : {}),
-        ...(coupon ? { couponCode: coupon.code } : {}),
-      },
-    });
     saveOrder(order);
     setDone({ number, email: order.email, total: order.total });
     clear();

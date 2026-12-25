@@ -8,6 +8,7 @@ export interface Order {
   date: string;
   name: string;
   email: string;
+  phone?: string;
   address: string;
   payment: PaymentMethod;
   shippingMethod?: ShippingMethod;
