@@ -340,23 +340,32 @@ function ProfileForm({ email }: { email: string }) {
     >
       <input
         type="email"
+        name="email"
+        id="profile-email"
         value={email}
         disabled
         aria-label="Email"
+        autoComplete="email"
         className={cn(field, "opacity-60")}
       />
       <input
+        name="fullName"
+        id="profile-full-name"
         value={fullName}
         onChange={(e) => setFullName(e.target.value)}
         placeholder="Ονοματεπώνυμο"
         aria-label="Ονοματεπώνυμο"
+        autoComplete="name"
         className={field}
       />
       <input
+        name="phone"
+        id="profile-phone"
         value={phone}
         onChange={(e) => setPhone(e.target.value)}
         placeholder="Τηλέφωνο"
         aria-label="Τηλέφωνο"
+        autoComplete="tel"
         className={field}
       />
       <label className="flex items-center gap-2 text-sm">
@@ -424,15 +433,20 @@ function AuthForms({ onSignedIn }: { onSignedIn: () => void }) {
       </h1>
       {mode === "register" && (
         <input
+          name="fullName"
+          id="auth-full-name"
           value={fullName}
           onChange={(e) => setFullName(e.target.value)}
           placeholder="Ονοματεπώνυμο"
           aria-label="Ονοματεπώνυμο"
+          autoComplete="name"
           className={field}
         />
       )}
       <input
         type="email"
+        name="email"
+        id="auth-email"
         required
         value={email}
         onChange={(e) => setEmail(e.target.value)}
@@ -444,6 +458,8 @@ function AuthForms({ onSignedIn }: { onSignedIn: () => void }) {
       {mode !== "forgot" && (
         <input
           type="password"
+          name="password"
+          id="auth-password"
           required
           minLength={6}
           value={password}
@@ -615,7 +631,7 @@ function AddressesSection({
                   onClick={() => handleSetDefault(a.id)}
                   className="text-xs text-primary underline"
                 >
-                  ΟρίσDefault
+                  Ορισμός ως προεπιλογή
                 </button>
                 <button
                   type="button"
@@ -635,29 +651,45 @@ function AddressesSection({
           <h3 className="text-sm font-semibold">Νέα διεύθυνση</h3>
           <div className="grid gap-3 sm:grid-cols-2">
             <input
+              name="addressLabel"
+              id="address-label"
               value={formData.label}
               onChange={(e) => setFormData({ ...formData, label: e.target.value })}
               placeholder="Ετικέτα (π.χ. Σπίτι, Εργασία)"
+              aria-label="Ετικέτα διεύθυνσης"
+              autoComplete="off"
               className="h-10 w-full rounded-sm border border-input px-2 text-sm"
             />
             <input
+              name="street"
+              id="address-street"
               value={formData.street}
               onChange={(e) => setFormData({ ...formData, street: e.target.value })}
               placeholder="Οδός και αριθμός"
+              aria-label="Οδός και αριθμός"
+              autoComplete="street-address"
               className="h-10 w-full rounded-sm border border-input px-2 text-sm"
             />
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <input
+              name="city"
+              id="address-city"
               value={formData.city}
               onChange={(e) => setFormData({ ...formData, city: e.target.value })}
               placeholder="Πόλη"
+              aria-label="Πόλη"
+              autoComplete="address-level2"
               className="h-10 w-full rounded-sm border border-input px-2 text-sm"
             />
             <input
+              name="zip"
+              id="address-zip"
               value={formData.zip}
               onChange={(e) => setFormData({ ...formData, zip: e.target.value })}
               placeholder="Τ.Κ."
+              aria-label="Ταχυδρομικός κώδικας"
+              autoComplete="postal-code"
               className="h-10 w-full rounded-sm border border-input px-2 text-sm"
             />
           </div>
@@ -668,7 +700,7 @@ function AddressesSection({
               onChange={(e) => setFormData({ ...formData, isDefault: e.target.checked })}
               className="size-4 accent-foreground"
             />
-            ΟρίσDefault ως προεπιλογή
+            Ορισμός ως προεπιλογή
           </label>
           <Button type="submit" disabled={saving} className="w-full">
             {saving ? "Αποθήκευση…" : "Αποθήκευση διεύθυνσης"}
