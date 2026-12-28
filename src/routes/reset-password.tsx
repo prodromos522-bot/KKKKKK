@@ -75,6 +75,8 @@ function ResetPasswordPage() {
       </p>
       <input
         type="password"
+        name="newPassword"
+        id="reset-new-password"
         required
         minLength={6}
         value={password}
@@ -86,6 +88,8 @@ function ResetPasswordPage() {
       />
       <input
         type="password"
+        name="confirmPassword"
+        id="reset-confirm-password"
         required
         minLength={6}
         value={confirm}

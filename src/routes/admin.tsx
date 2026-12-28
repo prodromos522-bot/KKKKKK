@@ -186,6 +186,8 @@ function AdminPage() {
         <h1 className="text-2xl font-extrabold">Διαχείριση παραγγελιών</h1>
         <input
           type="password"
+          name="adminPassword"
+          id="admin-password"
           required
           value={password}
           onChange={(e) => setPassword(e.target.value)}
@@ -373,9 +375,12 @@ function AdminPage() {
                           <div className="mt-2 flex items-end gap-2">
                             <input
                               type="number"
+                              name={`stock-${item.id}`}
+                              id={`stock-${item.id}`}
                               value={stockValue}
                               onChange={(e) => setStockValue(e.target.value)}
                               min="0"
+                              aria-label={`Απόθεμα ${item.name}`}
                               className="h-9 w-24 rounded-sm border border-input bg-background px-2 text-sm"
                             />
                             <Button size="sm" onClick={() => saveStock(item.id)}>
@@ -474,17 +479,23 @@ function OrderStatusSelect({
       {status === "shipped" && (
         <div className="flex flex-wrap items-center gap-2">
           <input
+            name={`carrier-${number}`}
+            id={`carrier-${number}`}
             value={carrier}
             onChange={(e) => setCarrier(e.target.value)}
             placeholder="Εταιρεία μεταφοράς (π.χ. ELTA Courier)"
             aria-label={`Εταιρεία μεταφοράς παραγγελίας ${number}`}
+            autoComplete="off"
             className="h-9 w-56 rounded-sm border border-input bg-background px-2 text-sm"
           />
           <input
+            name={`tracking-${number}`}
+            id={`tracking-${number}`}
             value={tracking}
             onChange={(e) => setTracking(e.target.value)}
             placeholder="Αριθμός αποστολής (tracking)"
             aria-label={`Αριθμός αποστολής παραγγελίας ${number}`}
+            autoComplete="off"
             className="h-9 w-56 rounded-sm border border-input bg-background px-2 text-sm"
           />
           <Button
@@ -571,13 +582,18 @@ function CouponsTab({
         className="grid gap-3 rounded-sm border p-5 sm:grid-cols-2 lg:grid-cols-4"
       >
         <input
+          name="couponCode"
+          id="coupon-code"
           value={code}
           onChange={(e) => setCode(e.target.value)}
           placeholder="Κωδικός (π.χ. SERVERA10)"
           aria-label="Κωδικός έκπτωσης"
+          autoComplete="off"
           className={field}
         />
         <select
+          name="couponType"
+          id="coupon-type"
           value={type}
           onChange={(e) => setType(e.target.value as "percent" | "fixed")}
           aria-label="Τύπος έκπτωσης"
@@ -588,6 +604,8 @@ function CouponsTab({
         </select>
         <input
           type="number"
+          name="couponValue"
+          id="coupon-value"
           min="0"
           step="0.01"
           value={value}
@@ -598,6 +616,8 @@ function CouponsTab({
         />
         <input
           type="number"
+          name="couponMinSpend"
+          id="coupon-min-spend"
           min="0"
           step="0.01"
           value={minSpend}
@@ -608,6 +628,8 @@ function CouponsTab({
         />
         <input
           type="datetime-local"
+          name="couponExpiresAt"
+          id="coupon-expires-at"
           value={expiresAt}
           onChange={(e) => setExpiresAt(e.target.value)}
           aria-label="Λήξη (προαιρετικό)"
@@ -615,6 +637,8 @@ function CouponsTab({
         />
         <input
           type="number"
+          name="couponMaxUses"
+          id="coupon-max-uses"
           min="1"
           value={maxUses}
           onChange={(e) => setMaxUses(e.target.value)}

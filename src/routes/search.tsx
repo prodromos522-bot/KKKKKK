@@ -75,6 +75,8 @@ function SearchPage() {
         <aside className="h-fit space-y-6 rounded-sm border p-5">
           <div className="relative">
             <input
+              name="q"
+              id="search-query"
               value={query}
               onChange={(e) => {
                 setQuery(e.target.value);
@@ -85,6 +87,7 @@ function SearchPage() {
               onBlur={() => setTimeout(() => setShowSuggestions(false), 150)}
               placeholder="Αναζήτηση…"
               aria-label="Αναζήτηση"
+              autoComplete="off"
               className="h-10 w-full rounded-sm border border-input bg-background px-3 text-sm outline-none focus:border-foreground"
             />
             {showSuggestions && suggestions.length > 0 && (

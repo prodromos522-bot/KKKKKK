@@ -78,11 +78,14 @@ export function CatalogSidebar({
         <h2 className="mb-2 text-sm font-bold">Μέγιστη τιμή</h2>
         <input
           type="number"
+          name="maxPrice"
+          id="filter-max-price"
           min={0}
           value={maxPrice ?? ""}
           onChange={(e) => onMaxChange(e.target.value || undefined)}
           placeholder="π.χ. 50"
           aria-label="Μέγιστη τιμή"
+          autoComplete="off"
           className="h-9 w-full rounded-sm border border-input bg-background px-2 text-sm"
         />
       </div>

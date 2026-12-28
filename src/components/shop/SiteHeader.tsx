@@ -59,10 +59,13 @@ export function SiteHeader() {
             }}
           >
             <input
+              name="q"
+              id="header-search-desktop"
               value={q}
               onChange={(e) => setQ(e.target.value)}
               placeholder="Αναζητήστε κατηγορία, προϊόν, brand..."
               aria-label="Αναζήτηση"
+              autoComplete="off"
               className="h-11 w-full rounded-full border border-input bg-surface pl-5 pr-12 text-sm outline-none transition focus:border-foreground focus:bg-background"
             />
             <button
@@ -120,10 +123,13 @@ export function SiteHeader() {
           }}
         >
           <input
+            name="q"
+            id="header-search-mobile"
             value={q}
             onChange={(e) => setQ(e.target.value)}
             placeholder="Αναζητήστε προϊόν, brand..."
             aria-label="Αναζήτηση"
+            autoComplete="off"
             className="h-10 w-full rounded-full border border-input bg-surface pl-4 pr-10 text-sm outline-none"
           />
           <Search className="absolute right-7 top-3 size-4" />

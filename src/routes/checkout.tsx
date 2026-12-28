@@ -415,10 +415,13 @@ function CheckoutPage() {
           ) : (
             <div className="flex gap-2">
               <input
+                name="couponCode"
+                id="checkout-coupon-code"
                 value={couponInput}
                 onChange={(e) => setCouponInput(e.target.value)}
                 placeholder="Κωδικός έκπτωσης"
                 aria-label="Κωδικός έκπτωσης"
+                autoComplete="off"
                 className={cn(field, "h-10 flex-1")}
               />
               <Button

@@ -153,8 +153,12 @@ function NewsletterForm() {
       <div className="flex gap-2">
         <input
           type="email"
+          name="newsletterEmail"
+          id="newsletter-email"
           required
           placeholder="Το email σας"
+          aria-label="Email για newsletter"
+          autoComplete="email"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           disabled={status === "sending"}
